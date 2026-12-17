@@ -1,0 +1,74 @@
+import { expect, test } from 'claude-code/testing'
+
+import { addedComments, addedLines, isCheck, isPureCheck, isSleepPoll, outline, placeholderIn, slopIn, testFilter } from './guards'
+
+test('new comments are found, existing ones and directives are not', async () => {
+  const before = 'const a = 1\n// old note\n'
+  const after = 'const a = 1\n// old note\n// new note\nconst b = 2 // trailing\nconst url = "http://x.y"\n// eslint-disable-next-line no-console\n'
+  expect(addedComments('/p/a.ts', addedLines(before, after))).toEqual(['// new note', 'const b = 2 // trailing'])
+  expect(addedComments('/p/a.py', addedLines(null, '#!/usr/bin/env python3\nx = 1  # why\n"""doc"""\ns = "a # b"\n'))).toEqual(['x = 1  # why', '"""doc"""'])
+  expect(addedComments('/p/README.md', ['# Heading'])).toEqual([])
+  expect(addedComments('/p/q.sql', ['-- note', 'select 1'])).toEqual(['-- note'])
+  expect(addedComments('/p/a.html', ['<!-- note -->', '<p>x</p>'])).toEqual(['<!-- note -->'])
+})
+
+test('placeholders are caught', async () => {
+  expect(placeholderIn('/p/a.ts', ['  // ... rest of the code unchanged'])).not.toBe(null)
+  expect(placeholderIn('/p/a.ts', ['throw new Error("Not implemented")'])).not.toBe(null)
+  expect(placeholderIn('/p/a.py', ['    raise NotImplementedError()'])).not.toBe(null)
+  expect(placeholderIn('/p/a.ts', ['const rest = items.slice(1)'])).toBe(null)
+})
+
+test('slop findings name a fix', async () => {
+  const f = slopIn('/p/a.ts', ['try { run() } catch (e) {}', 'const x = y as unknown as Z', 'console.log(x)', 'const ok = 1'])
+  expect(f.length).toBe(3)
+  expect(f.every(x => x.fix.length > 0)).toBe(true)
+  expect(slopIn('/p/a.py', ['except: pass']).length > 0).toBe(true)
+  expect(slopIn('/p/a.md', ['console.log(x)']).length).toBe(0)
+})
+
+test('test output keeps failures and the summary', async () => {
+  const lines = Array.from({ length: 200 }, (_, i) => `  ✓ case ${i} works (3 ms)`)
+  lines.splice(120, 0, '  ✕ adds numbers (5 ms)', '    Expected: 3', '    Received: 4', '      at sum.test.ts:12:5')
+  lines.push('Tests:       1 failed, 200 passed, 201 total')
+  const s = testFilter(lines.join('\n'), true, '/tmp/t.txt')
+  expect(s.text.includes('Expected: 3')).toBe(true)
+  expect(s.text.includes('Tests:       1 failed')).toBe(true)
+  expect(s.text.includes('case 5 works')).toBe(false)
+  const green = testFilter(Array.from({ length: 100 }, (_, i) => `ok ${i}`).concat('Tests: 100 passed, 100 total').join('\n'), false, null)
+  expect(green.text.split('\n').length <= 3).toBe(true)
+})
+
+test('outline lists definitions with line numbers', async () => {
+  const src = Array.from({ length: 450 }, (_, i) => (i % 50 === 0 ? `export function f${i}() {` : '  x++'))
+  const o = outline(src.join('\n'))
+  expect(o.lines).toBe(450)
+  expect(o.map.startsWith('L1: export function f0')).toBe(true)
+})
+
+test('checks and polls are recognised', async () => {
+  expect(isCheck('npm test')).toBe(true)
+  expect(isCheck('npx vitest run')).toBe(true)
+  expect(isCheck('cargo test --all')).toBe(true)
+  expect(isCheck('git status')).toBe(false)
+  expect(isPureCheck('cd /p && npm test 2>&1 | tail -40')).toBe(true)
+  expect(isPureCheck('npm test | grep -E "fail|pass"')).toBe(true)
+  expect(isPureCheck('cd /p && cat src/a.js; npm test')).toBe(false)
+  expect(isPureCheck('npm test > out.txt; grep -n foo src/a.js')).toBe(false)
+  expect(isPureCheck('cd /p')).toBe(false)
+  expect(isSleepPoll('sleep 30 && gh run view')).toBe(true)
+  expect(isSleepPoll('echo hi')).toBe(false)
+})
+
+test('an Edit that adds a comment is refused before it runs', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  let ran = false
+  on('tool.run', () => {
+    ran = true
+    return { result: {} } as never
+  })
+  const r = await $.tool.call({ tool: 'Edit', file_path: '/p/src/a.ts', old_string: 'const a = 1', new_string: '// set a\nconst a = 1' })
+  expect(typeof r.deny).toBe('string')
+  expect(String(r.deny).includes('// set a')).toBe(true)
+  expect(ran).toBe(false)
+})

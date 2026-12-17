@@ -1,0 +1,77 @@
+import { expect, test } from 'claude-code/testing'
+
+import { bashBlock, parseIgnore, readBlock, shrinkOutput, shrinkSearch } from './compress'
+import { mascot } from './look'
+import { sections } from './prompt'
+
+test('long build output keeps head, tail and every error line', async () => {
+  const lines = Array.from({ length: 400 }, (_, i) => `compiling module_${i}.rs ... ok`)
+  lines[200] = 'error[E0308]: mismatched types at src/main.rs:12:5'
+  const s = shrinkOutput(lines.join('\n'), '/tmp/x.txt')
+  expect(s.saved > 5_000).toBe(true)
+  expect(s.text.includes('error[E0308]')).toBe(true)
+  expect(s.text.includes('module_0.rs')).toBe(true)
+  expect(s.text.includes('module_399.rs')).toBe(true)
+  expect(s.text.includes('/tmp/x.txt')).toBe(true)
+})
+
+test('short output is never touched', async () => {
+  expect(shrinkOutput('hello\nworld', null)).toEqual({ text: 'hello\nworld', saved: 0 })
+})
+
+test('search hits fold to 3 per file', async () => {
+  const raw = Array.from({ length: 60 }, (_, f) => Array.from({ length: 10 }, (_, l) => `src/file${f}.ts:${l + 1}: const value = somethingLong(${l})`).join('\n')).join('\n')
+  const s = shrinkSearch(raw, null)
+  expect(s.text.includes('src/file0.ts: … 7 more')).toBe(true)
+  expect(s.text.includes('40 more files')).toBe(true)
+})
+
+test('guards stop the wasteful calls and let normal ones through', async () => {
+  expect(readBlock('/p/package-lock.json', 10, false, [])).not.toBe(null)
+  expect(readBlock('/p/node_modules/x/index.js', 10, false, [])).not.toBe(null)
+  expect(readBlock('/p/big.ts', 900_000, false, [])).not.toBe(null)
+  expect(readBlock('/p/big.ts', 900_000, true, [])).toBe(null)
+  expect(readBlock('/p/src/app.ts', 2_000, false, [])).toBe(null)
+  expect(readBlock('/p/secret/a.txt', 10, false, parseIgnore('secret/\n# c'))).not.toBe(null)
+  expect(bashBlock('find / -name x')).not.toBe(null)
+  expect(bashBlock('grep -rn foo .')).not.toBe(null)
+  expect(bashBlock('grep -rn --exclude-dir=node_modules foo .')).toBe(null)
+  expect(bashBlock('find ./src -name x')).toBe(null)
+  expect(bashBlock('npm test')).toBe(null)
+})
+
+test('every pose draws a mascot under the Svg size limit', async () => {
+  for (const p of ['idle', 'thinking', 'reading', 'browsing', 'knitting', 'sweeping', 'worried', 'angry', 'happy'] as const) {
+    const svg = mascot(p)
+    expect(svg.startsWith('<svg')).toBe(true)
+    expect(svg.length < 131_072).toBe(true)
+  }
+})
+
+test('the band draws Bożenka above the prompt on desktop', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  const ui = await $.ui.mount({ plugin: 'bozenka', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, isCollapsed: false, maxRows: 10, bodyColumns: 120 } as never })
+  expect(await ui.find({ type: 'Svg' })).not.toBeUndefined()
+  expect(await ui.find({ type: 'Button', key: 'pt-full' })).not.toBeUndefined()
+  await ui.unmount()
+})
+
+test('the ponytail switch changes the level and remembers it', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  const stored: Record<string, unknown> = {}
+  on('store.set', (_, e) => {
+    stored[e.key] = e.value
+    return { value: undefined }
+  })
+  const ui = await $.ui.mount({ plugin: 'bozenka', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, isCollapsed: false, maxRows: 10, bodyColumns: 160 } as never })
+  await ui.press({ key: 'pt-ultra' })
+  expect(stored.ponytailLevel).toBe('ultra')
+  await ui.unmount()
+})
+
+test('the prompt stays under its token budget and ponytail off costs nothing', async () => {
+  const size = (l: 'off' | 'lite' | 'full' | 'ultra') => sections(l).reduce((n, s) => n + s.text.length, 0)
+  expect(size('full') < 4_200).toBe(true)
+  expect(size('off') < size('full') - 1_000).toBe(true)
+  expect(sections('off').some(s => s.id === 'bozenka:code')).toBe(false)
+})

@@ -1,0 +1,7 @@
+{
+  "name": "bozenka-optimizer",
+  "owner": { "name": "WesleyJRFX" },
+  "plugins": [
+    { "name": "bozenka", "source": "./plugins/bozenka", "description": "Bożenka Optimizer" }
+  ]
+}
