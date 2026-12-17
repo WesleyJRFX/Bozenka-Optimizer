@@ -1,8 +1,9 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { bashBlock, parseIgnore, readBlock, shrinkOutput, shrinkSearch } from './compress'
 import { mascot } from './look'
 import { sections } from './prompt'
+import { nudgeFor } from './register'
 
 test('long build output keeps head, tail and every error line', async () => {
   const lines = Array.from({ length: 400 }, (_, i) => `compiling module_${i}.rs ... ok`)
@@ -74,4 +75,25 @@ test('the prompt stays under its token budget and ponytail off costs nothing', a
   expect(size('full') < 4_200).toBe(true)
   expect(size('off') < size('full') - 1_000).toBe(true)
   expect(sections('off').some(s => s.id === 'bozenka:code')).toBe(false)
+})
+
+test('the lean nudge starts at half the context and grows with it', async () => {
+  expect(nudgeFor(49)).toBe(null)
+  expect(nudgeFor(55)?.includes('lean')).toBe(true)
+  expect(nudgeFor(80)?.includes('/compact at the next natural break')).toBe(true)
+  expect(nudgeFor(95)?.includes('new conversation')).toBe(true)
+})
+
+test('a tool pose stays on the band after a fast tool, then she goes back to thinking', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_700_000_000_000 })
+  on('tool.run', () => ({ result: 'ok' }) as never)
+  const ui = await $.ui.mount({ plugin: 'bozenka', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: true, isCollapsed: false, maxRows: 10, bodyColumns: 160 } as never })
+  const shown = async () => String((await ui.find({ type: 'Svg' }))?.props.alt)
+  await $.tool.call({ tool: 'mcp__plugin_bozenka_playwright__browser_snapshot' })
+  expect(await shown()).toBe('Bożenka: Przegląda internet…')
+  await clock.advance(1_000)
+  expect(await shown()).toBe('Bożenka: Przegląda internet…')
+  await clock.advance(2_000)
+  expect(await shown()).toBe('Bożenka: Myśli…')
+  await ui.unmount()
 })

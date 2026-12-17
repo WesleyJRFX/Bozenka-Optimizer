@@ -65,6 +65,7 @@ Her pose follows what Claude is doing:
 - Toasts when the prompt cache is about to expire or was missed.
 - Compaction rules: keep decisions, paths, working commands, open errors and your latest instructions; drop raw output and superseded attempts.
 - A warning when `CLAUDE.md` or `AGENTS.md` grows large.
+- A lean nudge as the context fills: from 50% Claude keeps replies and output short, from 75% it suggests `/compact`, from 90% it wraps up the current step.
 
 ### Code rules, enforced
 - Edits that add code comments or placeholders (`... rest of code`, `not implemented`, `TODO: implement`) are refused.
@@ -129,16 +130,3 @@ rm /tmp/bozenka-pause
 ```
 
 **Keep paths out of reach.** List them in a `.claudeignore` file at the project root, with gitignore-style patterns (`*`, `**`, trailing `/`).
-
-## Credits
-
-Bożenka bundles or reimplements the work of these projects. Their licenses are in [`plugins/bozenka/licenses`](plugins/bozenka/licenses).
-
-| Project | License | Used for |
-| --- | --- | --- |
-| [caveman](https://github.com/JuliusBrussee/caveman) by JuliusBrussee | Apache-2.0 | Reply style and the caveman skills, condensed |
-| [ponytail](https://github.com/DietrichGebert/ponytail) by DietrichGebert | MIT | Code rules, condensed |
-| [token-optimizer](https://github.com/alexgreensh/token-optimizer) by alexgreensh | ideas, reimplemented | Output folding, re-read dedupe, fail loops, compaction rules |
-| [claude-token-optimizer](https://github.com/nadimtuhin/claude-token-optimizer) by nadimtuhin | MIT | Read and search guards |
-| [elephant-goldfish-model](https://github.com/google/elephant-goldfish-model) by Google | Apache-2.0 | EGM skills, agents and resources; only the agent namespace `egm:` became `bozenka:` |
-| [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky | CC BY 4.0 | The `unslop` skill, unchanged |

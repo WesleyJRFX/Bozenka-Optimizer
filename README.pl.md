@@ -63,6 +63,7 @@ Poza Bożenki zmienia się z tym, co robi Claude:
 - Powiadomienia, gdy cache promptu zaraz wygaśnie albo został pominięty.
 - Reguły kompakcji: zostają decyzje, ścieżki, działające komendy, otwarte błędy i twoje ostatnie polecenia; wypada surowe wyjście i porzucone próby.
 - Ostrzeżenie, gdy `CLAUDE.md` albo `AGENTS.md` robi się za duży.
+- Podpowiedź przy zapełnianiu kontekstu: od 50% Claude skraca odpowiedzi i wyjście, od 75% proponuje `/compact`, od 90% kończy bieżący krok.
 
 ### Reguły kodu, egzekwowane
 - Edycje, które dodają komentarze w kodzie albo zaślepki (`... rest of code`, `not implemented`, `TODO: implement`), są odrzucane.
@@ -127,16 +128,3 @@ rm /tmp/bozenka-pause
 ```
 
 **Ścieżki poza zasięgiem.** Wpisz je do pliku `.claudeignore` w katalogu projektu, wzorcami jak w gitignore (`*`, `**`, `/` na końcu).
-
-## Podziękowania
-
-Bożenka zawiera albo odtwarza pracę tych projektów. Ich licencje są w [`plugins/bozenka/licenses`](plugins/bozenka/licenses).
-
-| Projekt | Licencja | Do czego |
-| --- | --- | --- |
-| [caveman](https://github.com/JuliusBrussee/caveman), JuliusBrussee | Apache-2.0 | Styl odpowiedzi i skille caveman, skrócone |
-| [ponytail](https://github.com/DietrichGebert/ponytail), DietrichGebert | MIT | Reguły kodu, skrócone |
-| [token-optimizer](https://github.com/alexgreensh/token-optimizer), alexgreensh | pomysły, napisane od nowa | Zwijanie wyjścia, pomijanie powtórnych odczytów, pętle błędów, reguły kompakcji |
-| [claude-token-optimizer](https://github.com/nadimtuhin/claude-token-optimizer), nadimtuhin | MIT | Blokady odczytu i wyszukiwania |
-| [elephant-goldfish-model](https://github.com/google/elephant-goldfish-model), Google | Apache-2.0 | Skille, agenty i zasoby EGM; zmieniona tylko przestrzeń nazw agentów `egm:` na `bozenka:` |
-| [unslop](https://github.com/heydamir/unslop), Damir Sokolovsky | CC BY 4.0 | Skill `unslop`, bez zmian |

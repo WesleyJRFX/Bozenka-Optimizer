@@ -35,6 +35,7 @@ const MISS: Record<string, string> = {
 }
 
 const PAUSE_FILE = '/tmp/bozenka-pause'
+const TOOL_POSE_MS = 2500
 
 type Live = { busy: boolean; warnedFor: number; lastMiss: string }
 
@@ -48,8 +49,11 @@ const WORK_POSES: Pose[] = ['thinking', 'reading', 'browsing', 'knitting']
  * Lean-output nudge (token-optimizer): the note attached to the next prompt as context fills,
  * or null for none. `percent` is the context window fill after the last turn, 0-100.
  */
-function nudgeFor(percent: number): string | null {
-  // TODO(human)
+export function nudgeFor(percent: number): string | null {
+  const pct = Math.round(percent)
+  if (pct >= 90) return `Bożenka: context ${pct}% full. Finish the current step, then tell the user to run /compact or start a new conversation before more work.`
+  if (pct >= 75) return `Bożenka: context ${pct}% full. Answer tersely, read only line ranges, skip re-reads and repeated checks, and suggest /compact at the next natural break.`
+  if (pct >= 50) return `Bożenka: context ${pct}% full. Keep replies and tool output lean: ranged reads, filtered output, nothing restated from above.`
   return null
 }
 
@@ -57,7 +61,7 @@ function nudgeFor(percent: number): string | null {
 function poseForTool(tool: string): [Pose, string] {
   if (tool === 'Read') return ['reading', 'Czyta plik…']
   if (tool === 'Grep' || tool === 'Glob') return ['reading', 'Szuka w plikach…']
-  if (/playwright|^WebFetch$|^WebSearch$/.test(tool)) return ['browsing', 'Przegląda internet…']
+  if (/playwright|Claude_Browser|claude-in-chrome|^WebFetch$|^WebSearch$/.test(tool)) return ['browsing', 'Przegląda internet…']
   if (tool === 'Bash' || tool === 'BashOutput') return ['knitting', 'Dzierga komendę…']
   if (tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit') return ['knitting', 'Poprawia kod…']
   if (tool === 'Agent' || tool === 'Task') return ['thinking', 'Woła pomocnika…']
@@ -185,6 +189,7 @@ export const register: Register = on => {
   const skills = new Set<string>()
   let lastSkillRefused: string | null = null
   let sleeps = 0
+  let toolSeq = 0
   let editedCode = false
   let verified = false
   let pendingVerify = false
@@ -224,9 +229,12 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     if (await paused($)) return next(e)
     const [p, label] = poseForTool(e.tool)
+    const seq = ++toolSeq
     await pose($, p, label)
     const done = async <R,>(r: R) => {
-      await pose($, 'thinking', 'Myśli…')
+      $.clock.after(TOOL_POSE_MS, () => {
+        if (seq === toolSeq) void update($, activity, a => (a.until === 0 && a.pose === p && a.label === label ? { pose: 'thinking' as Pose, label: 'Myśli…', until: 0 } : a))
+      })
       return r
     }
 
