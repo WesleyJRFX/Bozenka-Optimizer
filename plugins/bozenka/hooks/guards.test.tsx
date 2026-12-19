@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { trimInstructions } from './instructions'
 import { addedComments, addedLines, isCheck, isPureCheck, isSleepPoll, outline, placeholderIn, slopIn, testFilter } from './guards'
 
 test('new comments are found, existing ones and directives are not', async () => {
@@ -73,6 +74,20 @@ test('an Edit that adds a comment is refused before it runs', async ($, on) => {
   expect(ran).toBe(false)
 })
 
+test('a huge nested CLAUDE.md becomes its start plus a map with true line numbers', async () => {
+  const body = Array.from({ length: 900 }, (_, i) => (i % 30 === 0 ? `## Section ${i}` : `- rule ${i} ${'x'.repeat(60)}`))
+  const frame = 'Contents of C:\\p\\[models]\\CLAUDE.md:\n\n'
+  const s = trimInstructions(frame + body.join('\n'))
+  expect(s.text.length < 17_000).toBe(true)
+  expect(s.text.startsWith(`${frame}## Section 0`)).toBe(true)
+  const refs = [...s.text.matchAll(/^L(\d+): (.*)$/gm)]
+  expect(refs.length > 50).toBe(true)
+  expect(refs.every(m => body[Number(m[1]) - 1]!.startsWith(m[2]!))).toBe(true)
+  expect(refs.some(m => m[2] === '## Section 870')).toBe(true)
+  expect(trimInstructions(`${frame}short`).saved).toBe(0)
+  expect(trimInstructions('y'.repeat(50_000)).saved).toBe(0)
+})
+
 test('python text blocks are not comments, docstrings still are', async () => {
   expect(addedComments('/p/a.py', ['SQL = """', '# not a comment', '"""', 'x = 1'])).toEqual([])
   expect(addedComments('/p/a.py', ['"""Docs."""'])).toEqual(['"""Docs."""'])
@@ -110,4 +125,16 @@ test('a subagent may read a file the main conversation already read', async ($, 
   expect((await $.tool.call(read)).deny).toBeUndefined()
   expect((await $.tool.call({ ...read, agentId: 'a1' })).deny).toBeUndefined()
   expect(typeof (await $.tool.call(read)).deny).toBe('string')
+})
+
+test('the attachment hook trims a huge nested CLAUDE.md and leaves a small one alone', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  on('fs.stat', () => { throw new Error('ENOENT') })
+  on('prompt.attachment', (_, e) => ({ text: e.text }) as never)
+  const send = (text: string) => $.prompt.attachment({ type: 'nested_memory', text, origin: { kind: 'engine' } } as never)
+  const frame = 'Contents of /p/sub/CLAUDE.md:\n\n'
+  const big = await send(frame + '- one rule about the project\n'.repeat(2_000))
+  expect(String(big.text)).toContain('only mapped below')
+  expect(String(big.text).length < 17_000).toBe(true)
+  expect((await send(`${frame}- one rule`)).text).toBe(`${frame}- one rule`)
 })

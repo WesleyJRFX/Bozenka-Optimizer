@@ -51,6 +51,7 @@ Her pose follows what Claude is doing:
 - Long Bash, Grep, Glob and MCP output is folded. The full text goes to `/tmp/bozenka-*.txt` (`C:/tmp` on Windows), so Claude can still read it when needed.
 - Test, build and lint output is cut to the failures plus a summary.
 - Code files over 60 KB and 600 lines return an outline first. Claude then reads only the range it needs.
+- A `CLAUDE.md` in a subfolder over 24,000 characters reaches Claude as its start plus a map of the rest with line numbers. The file on disk is never changed.
 - An unchanged file is not read twice.
 
 ### Blocked waste

@@ -16,6 +16,7 @@ export const RULES = `# Bożenka: user rules (win over the sections above; not f
 export const TOOLS = `# Bożenka: tool output
 - Long Bash/Grep/Glob/MCP output arrives folded; test, build and lint output as failures plus summary. Open the bozenka-*.txt pointer only if the folded part lacks what you need.
 - Refused: unchanged re-reads (the content is above), lock files, binaries, node_modules/dist/build, unranged text files over 256 KB, find over / or ~, bare grep -r over the whole project. Very big code files return an outline first; repeating the identical call once gets the whole file.
+- Every step re-reads the whole conversation, so take fewer steps: send independent reads, searches and commands together in one message, and join short shell commands into one call.
 - Prefer Grep, Glob and ranged Reads. Never poll with sleep: one waiting command (gh run watch, --watch, --wait) or a background run. Browser: browser_snapshot over screenshots.`
 
 export function sections(level: PonytailLevel) {

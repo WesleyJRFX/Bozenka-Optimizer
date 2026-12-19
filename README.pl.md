@@ -49,6 +49,7 @@ Poza Bożenki zmienia się z tym, co robi Claude:
 - Długie wyjście Bash, Grep, Glob i MCP jest zwijane. Pełny tekst trafia do `/tmp/bozenka-*.txt` (na Windowsie `C:/tmp`), więc Claude dalej może go przeczytać, gdy trzeba.
 - Wyjście testów, buildu i lintera jest ucinane do błędów i podsumowania.
 - Pliki z kodem ponad 60 KB i 600 linii najpierw zwracają spis. Claude czyta potem tylko potrzebny zakres.
+- `CLAUDE.md` z podfolderu ponad 24 000 znaków trafia do Claude jako początek i spis reszty z numerami linii. Sam plik na dysku się nie zmienia.
 - Niezmieniony plik nie jest czytany drugi raz.
 
 ### Zablokowane marnotrawstwo

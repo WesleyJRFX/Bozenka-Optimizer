@@ -5,6 +5,7 @@ import type { Activity, Limit, PonytailLevel, Pose, Stats, Usage } from '../type
 import { bashBlock, fmtTok, parseIgnore, readBlock, shrinkOutput, shrinkSearch, tok } from './compress'
 import { TONE, mascot, ring, toneFor } from './look'
 import { INSTRUCTION_BUDGET, INSTRUCTION_FILES, MAP_MIN_BYTES, MAP_MIN_LINES, addedComments, addedLines, isCode, isPureCheck, isSleepPoll, isTemp, outline, placeholderIn, slopIn, testFilter } from './guards'
+import { trimInstructions } from './instructions'
 import { levelNote, sections } from './prompt'
 
 type Dollar = EngineInterface
@@ -199,6 +200,7 @@ export const register: Register = on => {
   const bashCmd = new Map<string, string>()
   const mapped = new Set<string>()
   const skills = new Set<string>()
+  const trimmed = new Set<string>()
   let lastSkillRefused: string | null = null
   let sleeps = 0
   let toolSeq = 0
@@ -443,10 +445,24 @@ export const register: Register = on => {
     return notes.length ? next({ ...e, context: [...(e.context ?? []), ...notes] }) : next(e)
   })
 
+  on('prompt.attachment', { type: 'nested_memory' }, async ($, e, next) => {
+    if (await paused($)) return next(e)
+    const s = trimInstructions(e.text)
+    if (!s.saved) return next(e)
+    const key = `${e.agentId ?? ''}|${s.text.slice(0, 300)}`
+    if (!trimmed.has(key)) {
+      trimmed.add(key)
+      await bump($, { compressed: 1, savedChars: s.saved })
+      await pose($, 'sweeping', `Skróciła CLAUDE.md: −${fmtTok(tok(s.saved))} tok`, 3500)
+    }
+    return next({ ...e, text: s.text })
+  })
+
   on('session.compact', async ($, e, next) => {
     seen.clear()
     mapped.clear()
     skills.clear()
+    trimmed.clear()
     lastNudged = -1
     live.bigStep = 0
     await pose($, 'sweeping', 'Kompaktuje rozmowę…', 5000)
