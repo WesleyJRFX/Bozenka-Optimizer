@@ -12,6 +12,7 @@ const MARKUP = new Set(['html', 'htm', 'xml', 'svg', 'vue', 'svelte', 'astro', '
 const CODE = new Set([...SLASH, ...HASH, ...DASH, 'html', 'htm', 'xml'])
 
 export const isCode = (path: string) => CODE.has(ext(path))
+export const isTemp = (path: string) => /[\\/](te?mp|scratchpad)[\\/]/i.test(path)
 
 const DIRECTIVE = /eslint-|@ts-(expect-error|ignore|nocheck|check)|prettier-ignore|biome-ignore|noqa|type:\s*ignore|pyright:|mypy:|pylint:|nolint|go:(build|generate|embed)|\+build|istanbul|c8 |#region|#endregion|@flow|@jsx|<reference|^#!|-\*-\s*coding|frozen_string_literal|SPDX-License|@license|swiftlint:|rubocop:|clang-format|NOLINT|@vite-ignore|webpackChunkName|@preserve/
 
@@ -57,7 +58,21 @@ export function addedLines(before: string | null, after: string): string[] {
 export function addedComments(path: string, added: string[]): string[] {
   const x = ext(path)
   if (!CODE.has(x)) return []
-  return added.filter(l => isComment(l, x)).map(l => l.trim())
+  let inText = false
+  const hits = added.filter(l => {
+    if (!PY.has(x)) return isComment(l, x)
+    const isOdd = (l.match(/"""|'''/g)?.length ?? 0) % 2 === 1
+    if (inText) {
+      if (isOdd) inText = false
+      return false
+    }
+    if (isOdd && !/^\s*("""|''')/.test(l)) {
+      inText = true
+      return false
+    }
+    return isComment(l, x)
+  })
+  return hits.map(l => l.trim())
 }
 
 const PLACEHOLDER = /(\.\.\.|…)\s*(the\s+)?(rest|existing|remaining|other|previous|same)\b[^\n]{0,40}\b(code|implementation|logic|methods?|functions?|unchanged|here|as before)|\bin a real (implementation|app|application|project|system|world)\b|\bfor (production|a real app),? (you|we) (would|should|might)\b|\b(TODO|FIXME)\b:?\s*(implement|add|fill|handle|finish)|throw new Error\(\s*['"`]not implemented|raise NotImplementedError\(\s*\)|unimplemented!\(\)|todo!\(\)|\bplaceholder (implementation|logic)\b|\bsimplified (version|implementation)\b/i
@@ -70,6 +85,7 @@ export function placeholderIn(path: string, added: string[]): string | null {
 
 type Rule = { test: RegExp; issue: string; fix: string; only?: Set<string> }
 const JS = new Set(['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'mts', 'cts', 'vue', 'svelte', 'astro'])
+const APP_JS = new Set([...JS].filter(x => x !== 'mjs' && x !== 'cjs'))
 const TS = new Set(['ts', 'tsx', 'mts', 'cts', 'vue', 'svelte', 'astro'])
 const PY = new Set(['py', 'pyi'])
 
@@ -81,7 +97,7 @@ const RULES: Rule[] = [
   { test: /\bas\s+unknown\s+as\b/, issue: 'double type assertion bypasses the type checker', fix: 'validate or narrow the value so the types line up', only: TS },
   { test: /(:\s*any\b|\bas\s+any\b|<any>|any\[\])/, issue: '`any` turns off type checking', fix: 'use the real type, `unknown` plus a narrowing check, or a generic', only: TS },
   { test: /@ts-(ignore|nocheck)|eslint-disable(?!-next-line\s+\S)|#\s*type:\s*ignore\s*$|#\s*noqa\s*$/, issue: 'blanket suppression', fix: 'fix the underlying error; if a suppression is unavoidable, scope it to one rule on one line' },
-  { test: /\bconsole\.(log|debug)\(|\bdebugger\b/, issue: 'debug output left in', fix: 'remove it or use the project logger', only: JS },
+  { test: /\bconsole\.(log|debug)\(|\bdebugger\b/, issue: 'debug output left in', fix: 'remove it or use the project logger', only: APP_JS },
   { test: /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B50}\u{2705}\u{274C}]/u, issue: 'emoji in code or log text', fix: 'use plain words' },
   { test: /class\s+\w*(Manager|Helper|Util|Utils|Factory|Wrapper)\b/, issue: 'generic Manager/Helper/Factory name, a common over-abstraction', fix: 'name it for what it does; inline it if it has one caller' },
   { test: /\bnew Promise\(\s*(async|\(?\s*resolve\s*\)?\s*=>\s*\{?\s*resolve\()/, issue: 'needless Promise wrapper', fix: 'return the value or the existing promise directly', only: JS },
@@ -117,7 +133,7 @@ export function outline(text: string): { lines: number; map: string } {
 }
 
 export const MAP_MIN_LINES = 600
-export const MAP_MIN_BYTES = 24_000
+export const MAP_MIN_BYTES = 60_000
 
 const CHECK = /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|build|lint|typecheck|type-check|check|tsc|verify|ci)\b|\b(npx\s+)?(jest|vitest|mocha|ava|playwright\s+test|pytest|py\.test|tox|nox|tsc|eslint|biome|oxlint|ruff|mypy|pyright|flake8|rspec|phpunit|ctest|xcodebuild|swiftlint)\b|\bcargo\s+(test|build|check|clippy|nextest)\b|\bgo\s+(test|build|vet)\b|\bswift\s+(build|test)\b|\b(\.\/)?gradlew?\s+\S*(test|build|check)|\bmvn\s+\S*(test|verify|package)|\bmake(\s+\w+)?\b|\bdotnet\s+(test|build)\b|\bdeno\s+(test|check|lint)\b|\bpython3?\s+-m\s+(pytest|unittest|mypy)\b|\bnode\s+--test\b/
 

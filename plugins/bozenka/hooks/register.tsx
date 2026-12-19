@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Activity, Limit, PonytailLevel, Pose, Stats, Usage } from '../types'
 import { bashBlock, fmtTok, parseIgnore, readBlock, shrinkOutput, shrinkSearch, tok } from './compress'
 import { TONE, mascot, ring, toneFor } from './look'
-import { INSTRUCTION_BUDGET, INSTRUCTION_FILES, MAP_MIN_BYTES, MAP_MIN_LINES, addedComments, addedLines, isCheck, isCode, isPureCheck, isSleepPoll, outline, placeholderIn, slopIn, testFilter } from './guards'
+import { INSTRUCTION_BUDGET, INSTRUCTION_FILES, MAP_MIN_BYTES, MAP_MIN_LINES, addedComments, addedLines, isCode, isPureCheck, isSleepPoll, isTemp, outline, placeholderIn, slopIn, testFilter } from './guards'
 import { levelNote, sections } from './prompt'
 
 type Dollar = EngineInterface
@@ -36,8 +36,10 @@ const MISS: Record<string, string> = {
 
 const PAUSE_FILE = '/tmp/bozenka-pause'
 const TOOL_POSE_MS = 2500
+const BIG_WRITE = 2_000
+const BIG_CONTEXT = 200_000
 
-type Live = { busy: boolean; warnedFor: number; lastMiss: string }
+type Live = { busy: boolean; warnedFor: number; lastMiss: string; bigStep: number }
 
 const COMPACT = `Bożenka compaction rules: PRESERVE verbatim every decision made, file paths touched, commands that worked, open errors and their exact text, and the user's latest instructions. DROP raw tool output, file contents (they can be re-read) and superseded attempts.`
 
@@ -93,6 +95,16 @@ async function paused($: Dollar): Promise<boolean> {
   }
 }
 
+async function isInRepo($: Dollar, path: string): Promise<boolean> {
+  const parts = path.split(/[\\/]/)
+  while (parts.length > 1) {
+    parts.pop()
+    const found = await $.fs.stat(`${parts.join('/')}/.git`).then(() => true, () => false)
+    if (found) return true
+  }
+  return false
+}
+
 async function pose($: Dollar, p: Pose, label: string, ms = 0) {
   const now = await $.clock.now()
   const cur = await read($, activity)
@@ -103,7 +115,7 @@ async function pose($: Dollar, p: Pose, label: string, ms = 0) {
   if (ms) $.clock.after(ms + 50, () => void update($, activity, a => (a.until === until ? { pose: 'thinking' as Pose, label: 'Myśli…', until: 0 } : a)))
 }
 
-async function refreshUsage($: Dollar): Promise<string[]> {
+async function refreshUsage($: Dollar): Promise<{ causes: string[]; tokens: number }> {
   try {
     const u = await $.session.usage()
     const pct = u.context.percent ?? (u.context.tokens ? (100 * u.context.tokens) / u.context.window : null)
@@ -114,9 +126,9 @@ async function refreshUsage($: Dollar): Promise<string[]> {
       cacheTtlMs: pc?.ttl === '1h' ? 3_600_000 : 300_000,
       limits: u.rateLimits.map(r => ({ kind: r.kind, pct: r.percentUsed, resetsAt: r.resetsAt ? Date.parse(r.resetsAt) : null })),
     }))
-    return [...(pc?.lastMissCauses ?? [])]
+    return { causes: [...(pc?.lastMissCauses ?? [])], tokens: u.context.tokens ?? 0 }
   } catch {
-    return []
+    return { causes: [], tokens: 0 }
   }
 }
 
@@ -190,10 +202,8 @@ export const register: Register = on => {
   let lastSkillRefused: string | null = null
   let sleeps = 0
   let toolSeq = 0
-  let editedCode = false
-  let verified = false
-  let pendingVerify = false
-  const live: Live = { busy: false, warnedFor: 0, lastMiss: '' }
+  let archiveDir = '/tmp'
+  const live: Live = { busy: false, warnedFor: 0, lastMiss: '', bigStep: 0 }
   let codeInPrompt = true
   let sentLevel: PonytailLevel | null = null
 
@@ -204,6 +214,7 @@ export const register: Register = on => {
     } catch {
       ignored = []
     }
+    archiveDir = `${/^[A-Za-z]:/.exec(await $.session.cwd())?.[0] ?? ''}/tmp`
     const life = Number((await $.store.get('lifetimeChars')) ?? 0)
     await update($, lifetimeChars, () => life)
     const stored = (await $.store.get('ponytailLevel')) as PonytailLevel | undefined
@@ -228,6 +239,7 @@ export const register: Register = on => {
   // ---- guards, read dedupe, fail-loop detection, and the pose while a tool runs ----
   on('tool.call', async ($, e, next) => {
     if (await paused($)) return next(e)
+    const agent = e.agentId ?? ''
     const [p, label] = poseForTool(e.tool)
     const seq = ++toolSeq
     await pose($, p, label)
@@ -254,7 +266,7 @@ export const register: Register = on => {
         await pose($, 'angry', 'Nie pozwoliła czytać śmieci', 4000)
         return { deny: `Bożenka: not read, ${why}.` }
       }
-      const key = `${path}|${e.offset ?? ''}|${e.limit ?? ''}`
+      const key = `${path}|${e.offset ?? ''}|${e.limit ?? ''}|${agent}`
       if (print && seen.get(key) === print && lastRefused !== key) {
         lastRefused = key
         await bump($, { readsDeduped: 1, savedChars: size ?? 0 })
@@ -262,11 +274,11 @@ export const register: Register = on => {
         return { deny: 'Bożenka: file unchanged since you read it earlier in this conversation; that content is still current, use it. If it was compacted away, repeat this exact Read once.' }
       }
       lastRefused = null
-      if (!hasRange && size && size >= MAP_MIN_BYTES && isCode(path) && !mapped.has(path)) {
+      if (!hasRange && size && size >= MAP_MIN_BYTES && isCode(path) && !mapped.has(`${path}|${agent}`)) {
         try {
           const o = outline(await $.fs.read(path))
           if (o.lines >= MAP_MIN_LINES && o.map) {
-            mapped.add(path)
+            mapped.add(`${path}|${agent}`)
             await bump($, { mapped: 1, savedChars: Math.max(0, size - o.map.length) })
             await pose($, 'sweeping', `Mapa zamiast ${o.lines} linii`, 3000)
             return { deny: `Bożenka: ${path} has ${o.lines} lines. Outline below; Read only the range you need with offset/limit. Repeat this exact whole-file Read once if you truly need all of it.\n${o.map}` }
@@ -281,7 +293,8 @@ export const register: Register = on => {
     if (e.tool === 'Edit' || e.tool === 'Write' || e.tool === 'NotebookEdit') {
       const path = 'file_path' in e ? e.file_path : e.notebook_path
       for (const k of [...seen.keys()]) if (k.startsWith(`${path}|`)) seen.delete(k)
-      mapped.delete(path)
+      for (const k of [...mapped]) if (k.startsWith(`${path}|`)) mapped.delete(k)
+      if (isTemp(path) && !(await isInRepo($, path))) return done(await next(e))
       let before: string | null = null
       let after = ''
       let checked = path
@@ -303,20 +316,23 @@ export const register: Register = on => {
         return { deny: `Bożenka: placeholder instead of real code ("${ph}"). Write the complete change, or tell the user in the reply what is missing.` }
       }
       const comments = addedComments(checked, added)
-      if (comments.length) {
+      const isLate = e.tool === 'Write' && e.content.length > BIG_WRITE
+      if (comments.length && !isLate) {
         await bump($, { blocked: 1 })
         await pose($, 'angry', 'Komentarz w kodzie — odrzucone', 5000)
         return { deny: `Bożenka: the user forbids adding comments to code. Remove these added comment lines and send the edit again; explain in your reply instead:\n${comments.slice(0, 10).map(c => `- ${c}`).join('\n')}` }
       }
       const r = await next(e)
       if (r.deny !== undefined || r.isError || !isCode(checked)) return done(r)
-      editedCode = true
-      verified = false
       const found = slopIn(checked, added)
-      if (!found.length) return done(r)
-      await bump($, { slop: found.length })
-      await pose($, 'angry', `Slop w kodzie: ${found.length}`, 5000)
-      return { ...r, context: [...(r.context ?? []), `Bożenka slop check on ${path}. Fix the cause in a follow-up edit:\n${found.map(f => `- \`${f.line}\`: ${f.issue} → ${f.fix}`).join('\n')}`] }
+      const issues = found.length + comments.length
+      if (!issues) return done(r)
+      await bump($, { slop: issues })
+      await pose($, 'angry', `Slop w kodzie: ${issues}`, 5000)
+      const notes: string[] = []
+      if (comments.length) notes.push(`Bożenka: ${path} was written, but the user forbids adding comments to code. Remove these lines with small edits; do not resend the file:\n${comments.slice(0, 40).map(c => `- ${c.slice(0, 120)}`).join('\n')}${comments.length > 40 ? `\n… ${comments.length - 40} more` : ''}`)
+      if (found.length) notes.push(`Bożenka slop check on ${path}. Fix the cause in a follow-up edit:\n${found.map(f => `- \`${f.line}\`: ${f.issue} → ${f.fix}`).join('\n')}`)
+      return { ...r, context: [...(r.context ?? []), ...notes] }
     }
 
     if (e.tool === 'Agent' && e.subagent_type === 'Explore' && !e.model) {
@@ -324,7 +340,7 @@ export const register: Register = on => {
     }
 
     if (e.tool === 'Skill') {
-      const key = `${e.skill}|${e.args ?? ''}`
+      const key = `${e.skill}|${e.args ?? ''}|${agent}`
       if (skills.has(key) && lastSkillRefused !== key) {
         lastSkillRefused = key
         await bump($, { readsDeduped: 1 })
@@ -347,7 +363,6 @@ export const register: Register = on => {
       const poll = isSleepPoll(e.command)
       if (poll) sleeps++
       const r = await next(e)
-      if (isCheck(e.command)) verified = true
       if (poll && sleeps === 3 && r.deny === undefined) {
         await pose($, 'worried', 'Pętla sleep — szkoda tokenów', 4000)
         return done({ ...r, context: [...(r.context ?? []), 'Bożenka: third sleep/poll this turn. Each poll re-reads the whole conversation. Use one waiting command (gh run watch, gh pr checks --watch, a --wait flag) or run it in the background and wait for its notification.'] })
@@ -389,7 +404,7 @@ export const register: Register = on => {
       if (cmd !== undefined) bashCmd.delete(String(block.tool_use_id))
       for (const p of parts) {
         if (p.type !== 'text' || p.text === undefined || p.text.length < (check ? 1_500 : 6_000)) { out.push(p); continue }
-        const archive = `/tmp/bozenka-${e.uuid}-${n}.txt`
+        const archive = `${archiveDir}/bozenka-${e.uuid}-${n}.txt`
         let path: string | null = archive
         try { await $.fs.write(archive, p.text) } catch { path = null }
         const s = check ? testFilter(p.text, !!block.is_error, path) : tool === 'Grep' ? shrinkSearch(p.text, path) : shrinkOutput(p.text, path)
@@ -413,10 +428,6 @@ export const register: Register = on => {
     live.busy = true
     sleeps = 0
     const notes: string[] = []
-    if (pendingVerify && !e.command) {
-      notes.push('Bożenka: the last turn changed code without running tests, a build or a typecheck. Run the project check before calling that work done.')
-      pendingVerify = false
-    }
     const level = await read($, ponytail)
     if (sentLevel !== null && level !== sentLevel && !e.command) {
       notes.push(levelNote(level, codeInPrompt))
@@ -437,6 +448,7 @@ export const register: Register = on => {
     mapped.clear()
     skills.clear()
     lastNudged = -1
+    live.bigStep = 0
     await pose($, 'sweeping', 'Kompaktuje rozmowę…', 5000)
     return next({ ...e, instructions: e.instructions ? `${e.instructions}\n\n${COMPACT}` : COMPACT })
   })
@@ -444,10 +456,12 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
     live.busy = false
-    if (editedCode && !verified) pendingVerify = true
-    editedCode = false
-    verified = false
-    const causes = await refreshUsage($)
+    const { causes, tokens } = await refreshUsage($)
+    const step = Math.floor(tokens / 100_000)
+    if (tokens >= BIG_CONTEXT && step > live.bigStep) {
+      live.bigStep = step
+      $.ui.toast(`Bożenka: rozmowa ma ~${fmtTok(tokens)} tok i każdy krok czyta ją od nowa. Zrób /compact, a do nowego tematu zacznij nową rozmowę.`, { timeoutMs: 10000 })
+    }
     const miss = causes.filter(c => c !== 'unknown').join(',')
     if (miss && miss !== live.lastMiss) {
       live.lastMiss = miss

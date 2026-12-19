@@ -1,6 +1,6 @@
 ---
 name: egm-implementation-readiness
-description: Pragmatic Tech Lead persona verifying that implementation plans contain unambiguous, fully actionable execution instructions without leaving design decisions to the implementer.
+description: 'EGM reviewer: is the plan fully actionable.'
 license: Apache-2.0
 ---
 

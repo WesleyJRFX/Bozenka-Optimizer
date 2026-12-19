@@ -1,6 +1,6 @@
 ---
 name: egm-design
-description: Hostile Design Critic persona focused on system architecture, scalability, infrastructure economics, and unmitigated risks.
+description: 'EGM reviewer: architecture, scale, cost, risks.'
 license: Apache-2.0
 ---
 

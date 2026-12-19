@@ -72,3 +72,42 @@ test('an Edit that adds a comment is refused before it runs', async ($, on) => {
   expect(String(r.deny).includes('// set a')).toBe(true)
   expect(ran).toBe(false)
 })
+
+test('python text blocks are not comments, docstrings still are', async () => {
+  expect(addedComments('/p/a.py', ['SQL = """', '# not a comment', '"""', 'x = 1'])).toEqual([])
+  expect(addedComments('/p/a.py', ['"""Docs."""'])).toEqual(['"""Docs."""'])
+})
+
+const noted = '// why\nconst a = 1\n'
+const write = (file_path: string, content: string) => ({ tool: 'Write', file_path, content }) as const
+
+test('comment rule: small project write refused, big one noted, scratch file free, scratch worktree not', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  on('fs.stat', (_, e) => {
+    if (!/scratchpad.wt..git$/.test(e.path)) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: 1, mtimeMs: 1 } } as never
+  })
+  on('fs.read', () => { throw new Error('ENOENT') })
+  on('tool.run', () => ({ result: {} }) as never)
+  expect(typeof (await $.tool.call(write('/p/a.ts', noted))).deny).toBe('string')
+  const big = await $.tool.call(write('/p/a.ts', noted + 'const b = 2\n'.repeat(300)))
+  expect(big.deny).toBeUndefined()
+  expect(String(big.context)).toContain('do not resend the file')
+  const temp = await $.tool.call(write('C:\\Temp\\s\\scratchpad\\a.ts', noted))
+  expect(temp.deny).toBeUndefined()
+  expect(temp.context ?? []).toEqual([])
+  expect(typeof (await $.tool.call(write('C:\\Temp\\s\\scratchpad\\wt\\src\\a.ts', noted))).deny).toBe('string')
+})
+
+test('a subagent may read a file the main conversation already read', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  on('fs.stat', (_, e) => {
+    if (e.path.endsWith('bozenka-pause')) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: 10, mtimeMs: 1 } } as never
+  })
+  on('tool.run', () => ({ result: {} }) as never)
+  const read = { tool: 'Read', file_path: '/p/a.ts' } as const
+  expect((await $.tool.call(read)).deny).toBeUndefined()
+  expect((await $.tool.call({ ...read, agentId: 'a1' })).deny).toBeUndefined()
+  expect(typeof (await $.tool.call(read)).deny).toBe('string')
+})

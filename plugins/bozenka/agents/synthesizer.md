@@ -1,6 +1,6 @@
 ---
 name: egm-synthesizer
-description: Intermediate Swarm Compiler and Aggregator coordinating parallel Goldfish reviewers, deduplicating findings, and compiling deliverable reports.
+description: 'EGM: merges reviewer findings into one report.'
 license: Apache-2.0
 ---
 

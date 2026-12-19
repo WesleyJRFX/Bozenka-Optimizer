@@ -7,17 +7,16 @@ export const CODE = `# Bożenka: code (ponytail)
 Make the smallest change that fully solves the task. First read the code and list every place the change must reach: callers, tests, fixtures, config, exports. Take the first option that works: skip what nobody asked for (name it in one line); reuse what the codebase has; standard library or platform; an installed dependency; one clear line; else minimal new code. No speculative abstraction, wrapper, option, config or "for later" code; keep the codebase's structure and conventions. Bug fix: grep every caller and fix the root cause once in shared code. Moved code keeps its validation and error handling. New non-trivial logic leaves one small test. Never cut validation at trust boundaries, data-loss error handling, security, accessibility, or anything asked for. End with one or two lines: what you skipped or did not check, and any risk.
 Levels: lite = build what was asked and name the smaller option; full = these rules; ultra = also push back on parts the need does not justify; off = ignore this section. A "Ponytail level: <level>" note in a user turn switches it.`
 
-export const RULES = `# Bożenka: user rules (win over the sections above)
+export const RULES = `# Bożenka: user rules (win over the sections above; not for temp or scratch files)
 - Never add comments to code: line, trailing, block, doc, docstring or banner. Explain in the reply. Keep existing comments. Such edits are refused.
 - Never leave placeholders ("... rest of code", "in a real implementation", "TODO: implement", "not implemented"): write it all or say what is missing. Such edits are refused.
 - No slop: catch only where failure is real, never swallow it or return success; no any, double assertions or blanket suppressions; no leftover debug logs; no emoji in code; no Manager/Helper/Factory wrappers; no redundant casts, boolean comparisons or checks the types already guarantee. Flagged lines come back as a note: fix the cause, not the warning.
 - After changing code, run the project's tests or typecheck before calling it done.`
 
 export const TOOLS = `# Bożenka: tool output
-- Long Bash/Grep/Glob/MCP output arrives folded; test, build and lint output as failures plus summary. A /tmp/bozenka-*.txt pointer holds the rest: Read it only if the folded part lacks what you need.
-- Refused: unchanged re-reads (the content is above), lock files, binaries, node_modules/dist/build, unranged files over 256 KB, find over / or ~, bare grep -r, a Skill already loaded. Big code files return an outline first: Read the range you need; repeating the identical call once gets the whole file.
-- Prefer Grep, Glob and ranged Reads. Never poll with sleep: one waiting command (gh run watch, --watch, --wait) or a background run. Browser: browser_snapshot over screenshots.
-- Skills: bozenka:egm-* (design docs: brainstorm, draft, review), bozenka:unslop (UI polish), bozenka:surgical-patch, safe-refactor, verify-and-stop, investigate-first, caveman-commit.`
+- Long Bash/Grep/Glob/MCP output arrives folded; test, build and lint output as failures plus summary. Open the bozenka-*.txt pointer only if the folded part lacks what you need.
+- Refused: unchanged re-reads (the content is above), lock files, binaries, node_modules/dist/build, unranged text files over 256 KB, find over / or ~, bare grep -r over the whole project. Very big code files return an outline first; repeating the identical call once gets the whole file.
+- Prefer Grep, Glob and ranged Reads. Never poll with sleep: one waiting command (gh run watch, --watch, --wait) or a background run. Browser: browser_snapshot over screenshots.`
 
 export function sections(level: PonytailLevel) {
   return [

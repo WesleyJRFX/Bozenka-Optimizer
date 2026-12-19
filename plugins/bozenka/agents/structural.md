@@ -1,6 +1,6 @@
 ---
 name: egm-structural
-description: Structural Layout Validator and Document Architect persona focused on symmetry, heading hierarchy, formatting, and template compliance.
+description: 'EGM reviewer: layout, headings, template compliance.'
 license: Apache-2.0
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: egm-inventive-catalyst
-description: Inventive problem-solving Goldfish persona applying TRIZ principles to identify and eliminate system-level contradictions without compromise.
+description: 'EGM reviewer: resolves design contradictions (TRIZ).'
 license: Apache-2.0
 ---
 

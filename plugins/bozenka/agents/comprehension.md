@@ -1,6 +1,6 @@
 ---
 name: egm-comprehension
-description: Naive Reader persona auditing documents with zero assumed institutional knowledge, flagging undefined terms, acronyms, and comprehension gaps.
+description: 'EGM reviewer: naive reader, flags undefined terms.'
 license: Apache-2.0
 ---
 

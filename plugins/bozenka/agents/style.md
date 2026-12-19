@@ -1,6 +1,6 @@
 ---
 name: egm-style
-description: Technical Copy Editor persona focused on clarity, precision, brevity, objective framing, and stripping fluff.
+description: 'EGM reviewer: clarity and brevity of prose.'
 license: Apache-2.0
 ---
 

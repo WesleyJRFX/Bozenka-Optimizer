@@ -83,16 +83,19 @@ export function shrinkSearch(raw: string, archivePath: string | null): Shrunk {
 
 const LOCKFILES = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock|go\.sum|uv\.lock)$/
 const BINARY = /\.(zip|gz|tgz|bz2|xz|7z|rar|jar|war|class|o|a|so|dylib|dll|exe|bin|wasm|pyc|sqlite3?|db|mp4|mov|mp3|wav|woff2?|ttf|otf|ico|DS_Store)$/i
+const VISUAL = /\.(png|jpe?g|gif|webp|bmp|pdf)$/i
+const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g
 const GENERATED = /(^|\/)(node_modules|\.git|dist|build|\.next|\.nuxt|out|coverage|\.venv|venv|__pycache__|\.turbo|\.cache|target\/(debug|release))\/|\.min\.(js|css)$|\.map$/
 export const MAX_READ_BYTES = 256 * 1024
 
 /** Why a Read of this path should not happen, or null. `ignored` holds .claudeignore patterns. */
 export function readBlock(path: string, size: number | null, hasRange: boolean, ignored: RegExp[]): string | null {
-  if (LOCKFILES.test(path)) return 'lock files are machine-written and huge; read package.json / the manifest instead, or Grep the lock file for one package'
+  const unix = path.replace(/\\/g, '/')
+  if (LOCKFILES.test(unix)) return 'lock files are machine-written and huge; read package.json / the manifest instead, or Grep the lock file for one package'
   if (BINARY.test(path)) return 'binary file; Read would only return noise'
   if (GENERATED.test(path)) return 'generated or vendored path (node_modules, dist, build, .git, minified, source map); read the source instead'
-  if (ignored.some(r => r.test(path))) return 'path matches .claudeignore'
-  if (size !== null && size > MAX_READ_BYTES && !hasRange) return `file is ${Math.round(size / 1024)} KB; Grep for what you need, or Read with offset and limit`
+  if (ignored.some(r => r.test(unix))) return 'path matches .claudeignore'
+  if (size !== null && size > MAX_READ_BYTES && !hasRange && !VISUAL.test(path)) return `file is ${Math.round(size / 1024)} KB; Grep for what you need, or Read with offset and limit`
   return null
 }
 
@@ -101,7 +104,9 @@ export function bashBlock(cmd: string): string | null {
   const c = cmd.trim()
   if (/(^|[;&|]\s*)find\s+(\/|~\/?)(\s|$)/.test(c)) return '`find` over / or ~ walks the whole disk; give it the project folder'
   if (/\b(cat|less|more|head|tail)\s+[^|;&]*node_modules\//.test(c)) return 'reading inside node_modules floods context; read the package docs or Grep for the symbol'
-  if (/\bgrep\s+(-\w*[rR]\w*)(?![^|;&]*--(exclude-dir|include))[^|;&]*$/.test(c.split(/[|;&]/)[0] ?? "")) return 'bare `grep -r` scans node_modules/.git; use the Grep tool (ripgrep, respects .gitignore) or add --exclude-dir'
+  const grep = /\bgrep\s+(-\w*[rR]\w*.*)$/.exec(c.replace(QUOTED, '""').split(/[|;&]/)[0] ?? '')?.[1]
+  const paths = (grep ?? '').split(/\s+/).filter(w => w && !/^(-|\d?>)/.test(w)).slice(1)
+  if (grep && !/--(exclude-dir|include)/.test(grep) && (!paths.length || paths.some(w => /^(\.\/?|\*|~\/?|\/)$/.test(w)))) return 'bare `grep -r` scans node_modules/.git; use the Grep tool (ripgrep, respects .gitignore) or add --exclude-dir'
   return null
 }
 

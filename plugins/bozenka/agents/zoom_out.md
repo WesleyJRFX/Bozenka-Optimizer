@@ -1,6 +1,6 @@
 ---
 name: egm-zoom-out
-description: Skeptical Architect persona focused on high-altitude simplicity, minimalism, YAGNI, and codebase reuse.
+description: 'EGM reviewer: simplicity, YAGNI, reuse.'
 license: Apache-2.0
 ---
 

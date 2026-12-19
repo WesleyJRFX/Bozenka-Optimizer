@@ -1,6 +1,6 @@
 ---
 name: egm-bootstrap-orchestrator
-description: Orchestrates directory README documentation, partitions subtrees, and coordinates worker subagents.
+description: 'EGM: writes directory READMEs via worker subagents.'
 license: Apache-2.0
 ---
 

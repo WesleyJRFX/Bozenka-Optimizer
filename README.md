@@ -48,14 +48,14 @@ Her pose follows what Claude is doing:
 - **Caveman reply style** and **ponytail code rules**, condensed. All of Bożenka's prompt text costs about **940 tokens per request**, against about 2,500 for the original rule sets. With ponytail set to `off`, none of its rules are sent.
 
 ### Less tool output in the context
-- Long Bash, Grep, Glob and MCP output is folded. The full text goes to `/tmp/bozenka-*.txt`, so Claude can still read it when needed.
+- Long Bash, Grep, Glob and MCP output is folded. The full text goes to `/tmp/bozenka-*.txt` (`C:/tmp` on Windows), so Claude can still read it when needed.
 - Test, build and lint output is cut to the failures plus a summary.
-- Files over 400 lines return an outline first. Claude then reads only the range it needs.
+- Code files over 60 KB and 600 lines return an outline first. Claude then reads only the range it needs.
 - An unchanged file is not read twice.
 
 ### Blocked waste
 - No reads of lock files, binaries, `node_modules`, `dist` or `build`.
-- No huge reads without a line range, no `find /`, no bare `grep -r`.
+- No huge text reads without a line range (images and PDFs pass), no `find /`, no bare `grep -r`.
 - `.claudeignore` is honoured.
 - Sleep-polling and fail loops (the same failing call again and again) are caught.
 - A skill that is already loaded is not loaded again.
@@ -65,12 +65,12 @@ Her pose follows what Claude is doing:
 - Toasts when the prompt cache is about to expire or was missed.
 - Compaction rules: keep decisions, paths, working commands, open errors and your latest instructions; drop raw output and superseded attempts.
 - A warning when `CLAUDE.md` or `AGENTS.md` grows large.
+- A toast from 200k tokens of conversation, then every 100k: each step re-reads all of it. It costs no tokens.
 - A lean nudge as the context fills: from 50% Claude keeps replies and output short, from 75% it suggests `/compact`, from 90% it wraps up the current step.
 
 ### Code rules, enforced
-- Edits that add code comments or placeholders (`... rest of code`, `not implemented`, `TODO: implement`) are refused.
+- Edits that add code comments or placeholders (`... rest of code`, `not implemented`, `TODO: implement`) are refused. A new file over 2,000 characters with comments is kept and Claude gets a list of the lines to remove, so it does not send the whole file twice. Temp and scratch files outside a git repository are exempt.
 - Slop comes back as a note with the fix: empty `catch`, `any`, double assertions, blanket suppressions, leftover debug logs, emoji in code, `Manager`/`Helper` wrappers, redundant casts.
-- A turn that changed code without running tests or a typecheck gets a reminder.
 
 ## Skills and agents
 

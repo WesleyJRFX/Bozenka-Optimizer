@@ -46,14 +46,14 @@ Poza Bożenki zmienia się z tym, co robi Claude:
 - **Styl odpowiedzi caveman** i **reguły kodu ponytail** w skróconej wersji. Cały tekst Bożenki w prompcie kosztuje około **940 tokenów na zapytanie**, zamiast około 2500 dla oryginalnych zestawów reguł. Przy ponytail ustawionym na `off` jego reguły w ogóle nie są wysyłane.
 
 ### Mniej wyjścia narzędzi w kontekście
-- Długie wyjście Bash, Grep, Glob i MCP jest zwijane. Pełny tekst trafia do `/tmp/bozenka-*.txt`, więc Claude dalej może go przeczytać, gdy trzeba.
+- Długie wyjście Bash, Grep, Glob i MCP jest zwijane. Pełny tekst trafia do `/tmp/bozenka-*.txt` (na Windowsie `C:/tmp`), więc Claude dalej może go przeczytać, gdy trzeba.
 - Wyjście testów, buildu i lintera jest ucinane do błędów i podsumowania.
-- Pliki ponad 400 linii najpierw zwracają spis. Claude czyta potem tylko potrzebny zakres.
+- Pliki z kodem ponad 60 KB i 600 linii najpierw zwracają spis. Claude czyta potem tylko potrzebny zakres.
 - Niezmieniony plik nie jest czytany drugi raz.
 
 ### Zablokowane marnotrawstwo
 - Żadnego czytania lock files, plików binarnych, `node_modules`, `dist` ani `build`.
-- Żadnych ogromnych odczytów bez zakresu linii, żadnego `find /` ani gołego `grep -r`.
+- Żadnych ogromnych odczytów tekstu bez zakresu linii (obrazki i PDF-y przechodzą), żadnego `find /` ani gołego `grep -r`.
 - Respektuje `.claudeignore`.
 - Wyłapuje odpytywanie przez `sleep` i pętle błędów (to samo nieudane wywołanie raz za razem).
 - Skill, który jest już wczytany, nie wczytuje się drugi raz.
@@ -63,12 +63,12 @@ Poza Bożenki zmienia się z tym, co robi Claude:
 - Powiadomienia, gdy cache promptu zaraz wygaśnie albo został pominięty.
 - Reguły kompakcji: zostają decyzje, ścieżki, działające komendy, otwarte błędy i twoje ostatnie polecenia; wypada surowe wyjście i porzucone próby.
 - Ostrzeżenie, gdy `CLAUDE.md` albo `AGENTS.md` robi się za duży.
+- Powiadomienie od 200 tys. tokenów rozmowy i potem co 100 tys.: każdy krok czyta całość od nowa. Nie kosztuje tokenów.
 - Podpowiedź przy zapełnianiu kontekstu: od 50% Claude skraca odpowiedzi i wyjście, od 75% proponuje `/compact`, od 90% kończy bieżący krok.
 
 ### Reguły kodu, egzekwowane
-- Edycje, które dodają komentarze w kodzie albo zaślepki (`... rest of code`, `not implemented`, `TODO: implement`), są odrzucane.
+- Edycje, które dodają komentarze w kodzie albo zaślepki (`... rest of code`, `not implemented`, `TODO: implement`), są odrzucane. Nowy plik ponad 2000 znaków z komentarzami zostaje zapisany, a Claude dostaje listę linii do usunięcia, żeby nie wysyłać całości drugi raz. Pliki tymczasowe poza repozytorium git są zwolnione.
 - Bylejakość wraca jako uwaga z poprawką: pusty `catch`, `any`, podwójne rzutowania, hurtowe wyciszanie ostrzeżeń, zapomniane logi debugowe, emoji w kodzie, opakowania `Manager`/`Helper`, zbędne rzutowania.
-- Tura, która zmieniła kod bez uruchomienia testów albo sprawdzenia typów, dostaje przypomnienie.
 
 ## Skille i agenty
 
