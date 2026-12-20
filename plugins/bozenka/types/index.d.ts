@@ -51,6 +51,7 @@ declare module 'claude-code' {
       activity: Activity
       /** Ponytail level, mirrored from $.store so it lasts across sessions. */
       ponytail: PonytailLevel
+      compactAt: number | null
     }
   }
 }

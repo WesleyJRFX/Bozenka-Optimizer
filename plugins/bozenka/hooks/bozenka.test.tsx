@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { bashBlock, parseIgnore, readBlock, shrinkOutput, shrinkSearch } from './compress'
+import { bashBlock, parseIgnore, plain, readBlock, shrinkOutput, shrinkSearch } from './compress'
 import { mascot } from './look'
 import { sections } from './prompt'
 import { nudgeFor } from './register'
@@ -100,5 +100,61 @@ test('a tool pose stays on the band after a fast tool, then she goes back to thi
   expect(await shown()).toBe('Bożenka: Przegląda internet…')
   await clock.advance(2_000)
   expect(await shown()).toBe('Bożenka: Myśli…')
+  await ui.unmount()
+})
+
+test('Windows line endings and paths work like Unix ones', async () => {
+  const lines = Array.from({ length: 400 }, (_, i) => `compiling module_${i}.rs ... ok`)
+  expect(shrinkOutput(lines.join('\r\n'), '/tmp/x.txt').text).toBe(shrinkOutput(lines.join('\n'), '/tmp/x.txt').text)
+  expect(plain('10%\r55%\rdone\r\nnext\r')).toBe('done\nnext')
+  const hits = Array.from({ length: 60 }, (_, f) => Array.from({ length: 10 }, (_, l) => `C:\\p\\file${f}.ts:${l + 1}: const value = somethingLong(${l})`).join('\r\n')).join('\r\n')
+  expect(shrinkSearch(hits, null).text.includes('40 more files')).toBe(true)
+  expect(readBlock('C:\\p\\node_modules\\x\\index.js', 10, false, [])).not.toBe(null)
+  expect(readBlock('C:\\p\\dist\\bundle.js', 10, false, [])).not.toBe(null)
+  expect(readBlock('C:\\p\\src\\app.ts', 10, false, [])).toBe(null)
+})
+
+test('whole-disk walks are stopped in both shells, project ones are not', async () => {
+  for (const cmd of ['find /c -name x', 'find C:/ -name x', 'find "C:\\" -name x', 'Get-ChildItem C:\\ -Recurse -Filter x', 'gci -Recurse ~', 'Get-Content node_modules\\x\\index.js']) expect(bashBlock(cmd)).not.toBe(null)
+  for (const cmd of ['find /c/p -name x', 'find C:/p -name x', 'Get-ChildItem C:\\p -Recurse', 'Get-ChildItem C:\\', 'ls -lr ~', 'Get-Content src\\a.ts']) expect(bashBlock(cmd)).toBe(null)
+})
+
+test('long PowerShell output is folded', async ($, on) => {
+  mock.clock(on, { now: 1_700_000_000_000 })
+  on('fs.stat', () => { throw new Error('ENOENT') })
+  on('fs.write', () => ({ value: undefined }) as never)
+  let stored = ''
+  on('session.append', (_, e, next) => {
+    stored = JSON.stringify(e.message.content)
+    return next(e)
+  })
+  const text = Array.from({ length: 400 }, (_, i) => `row ${i} of a long listing`).join('\r\n')
+  await $.session.append({ door: 'tool-result', origin: { kind: 'tool', tool: 'PowerShell' }, uuid: 'u1', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: text }] } } as never)
+  expect(stored.includes('lines folded')).toBe(true)
+  expect(stored.includes('row 399 of')).toBe(true)
+  expect(stored.includes('row 200 of')).toBe(false)
+})
+
+const band = { plugin: 'bozenka', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, isCollapsed: false, maxRows: 10, bodyColumns: 160 } } as never
+
+test('the compaction button steps the engine window 300k, 200k, auto and shows what the engine answers', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  on('ui.toast', () => ({ value: undefined }) as never)
+  let window = 400_000
+  const asked: string[] = []
+  on('session.usage', () => ({ value: { context: { tokens: 10, window: 1_000_000, percent: 0, breakdown: { isAutoCompactEnabled: true, rawMaxTokens: window } }, rateLimits: [] } }) as never)
+  on('command.run', { command: 'autocompact' }, (_, e) => {
+    asked.push(e.args)
+    window = e.args === 'auto' ? 400_000 : Number.parseInt(e.args) * 1000
+    return { text: 'set' }
+  })
+  const ui = await $.ui.mount(band)
+  const shown: string[] = []
+  for (let i = 0; i < 3; i++) {
+    await ui.press({ key: 'compact-at' })
+    shown.push(String((await ui.find({ key: 'compact-at' }))?.props.label))
+  }
+  expect(asked).toEqual(['300k', '200k', 'auto'])
+  expect(shown).toEqual(['kompakt 300k', 'kompakt 200k', 'kompakt 400k'])
   await ui.unmount()
 })

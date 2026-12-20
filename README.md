@@ -48,7 +48,7 @@ Her pose follows what Claude is doing:
 - **Caveman reply style** and **ponytail code rules**, condensed. All of Bożenka's prompt text costs about **940 tokens per request**, against about 2,500 for the original rule sets. With ponytail set to `off`, none of its rules are sent.
 
 ### Less tool output in the context
-- Long Bash, Grep, Glob and MCP output is folded. The full text goes to `/tmp/bozenka-*.txt` (`C:/tmp` on Windows), so Claude can still read it when needed.
+- Long Bash, PowerShell, Grep, Glob and MCP output is folded. The full text goes to `/tmp/bozenka-*.txt` (`C:/tmp` on Windows), so Claude can still read it when needed.
 - Test, build and lint output is cut to the failures plus a summary.
 - Code files over 60 KB and 600 lines return an outline first. Claude then reads only the range it needs.
 - A `CLAUDE.md` in a subfolder over 24,000 characters reaches Claude as its start plus a map of the rest with line numbers. The file on disk is never changed.
@@ -68,6 +68,7 @@ Her pose follows what Claude is doing:
 - A warning when `CLAUDE.md` or `AGENTS.md` grows large.
 - A toast from 200k tokens of conversation, then every 100k: each step re-reads all of it. It costs no tokens.
 - A lean nudge as the context fills: from 50% Claude keeps replies and output short, from 75% it suggests `/compact`, from 90% it wraps up the current step.
+- A `kompakt` button on the band sets how large a conversation may grow before Claude Code compacts it: `300k` → `200k` → `auto`. It runs `/autocompact`, so the choice is saved by Claude Code for the current model and stays after the plugin is removed; `/autocompact auto` undoes it. Compaction starts about 30k tokens before the limit.
 
 ### Code rules, enforced
 - Edits that add code comments or placeholders (`... rest of code`, `not implemented`, `TODO: implement`) are refused. A new file over 2,000 characters with comments is kept and Claude gets a list of the lines to remove, so it does not send the whole file twice. Temp and scratch files outside a git repository are exempt.
@@ -103,7 +104,7 @@ In Claude Code:
 Restart Claude Code. Bożenka appears above the prompt.
 
 > [!NOTE]
-> The bundled `.mcp.json` starts Playwright with `/opt/homebrew/bin/npx` (Homebrew on Apple Silicon). On Linux, Windows or an Intel Mac, change that path to your own `npx`.
+> The bundled `.mcp.json` starts Playwright with `npx`, so Node.js must be installed and on the `PATH`.
 
 ## Usage
 
@@ -128,6 +129,13 @@ Resume:
 
 ```bash
 rm /tmp/bozenka-pause
+```
+
+On Windows the file is `C:\tmp\bozenka-pause`; in PowerShell:
+
+```powershell
+New-Item -Force C:\tmp\bozenka-pause
+Remove-Item C:\tmp\bozenka-pause
 ```
 
 **Keep paths out of reach.** List them in a `.claudeignore` file at the project root, with gitignore-style patterns (`*`, `**`, trailing `/`).

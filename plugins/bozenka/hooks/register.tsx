@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Activity, Limit, PonytailLevel, Pose, Stats, Usage } from '../types'
-import { bashBlock, fmtTok, parseIgnore, readBlock, shrinkOutput, shrinkSearch, tok } from './compress'
+import { READ_CHARS, bashBlock, fmtTok, parseIgnore, readBlock, shrinkOutput, shrinkSearch, tok } from './compress'
 import { TONE, mascot, ring, toneFor } from './look'
 import { INSTRUCTION_BUDGET, INSTRUCTION_FILES, MAP_MIN_BYTES, MAP_MIN_LINES, addedComments, addedLines, isCode, isPureCheck, isSleepPoll, isTemp, outline, placeholderIn, slopIn, testFilter } from './guards'
 import { trimInstructions } from './instructions'
@@ -19,6 +19,7 @@ const lifetimeChars = atom({ plugin: 'bozenka', key: 'lifetimeChars' } as const,
 const activity = atom({ plugin: 'bozenka', key: 'activity' } as const, IDLE)
 const ponytail = atom({ plugin: 'bozenka', key: 'ponytail' } as const, 'full' as PonytailLevel)
 const LEVELS: PonytailLevel[] = ['off', 'lite', 'full', 'ultra']
+const compactAt = atom({ plugin: 'bozenka', key: 'compactAt' } as const, null as number | null)
 
 
 
@@ -45,7 +46,7 @@ type Live = { busy: boolean; warnedFor: number; lastMiss: string; bigStep: numbe
 const COMPACT = `Bożenka compaction rules: PRESERVE verbatim every decision made, file paths touched, commands that worked, open errors and their exact text, and the user's latest instructions. DROP raw tool output, file contents (they can be re-read) and superseded attempts.`
 
 // Tools whose text results are safe to fold. Read/Edit/Write stay whole: code must not be cut.
-const FOLD = /^(Bash|BashOutput|Grep|Glob|mcp__.+)$/
+const FOLD = /^(Bash|BashOutput|PowerShell|Grep|Glob|mcp__.+)$/
 const WORK_POSES: Pose[] = ['thinking', 'reading', 'browsing', 'knitting']
 
 /**
@@ -65,7 +66,7 @@ function poseForTool(tool: string): [Pose, string] {
   if (tool === 'Read') return ['reading', 'Czyta plik…']
   if (tool === 'Grep' || tool === 'Glob') return ['reading', 'Szuka w plikach…']
   if (/playwright|Claude_Browser|claude-in-chrome|^WebFetch$|^WebSearch$/.test(tool)) return ['browsing', 'Przegląda internet…']
-  if (tool === 'Bash' || tool === 'BashOutput') return ['knitting', 'Dzierga komendę…']
+  if (tool === 'Bash' || tool === 'BashOutput' || tool === 'PowerShell') return ['knitting', 'Dzierga komendę…']
   if (tool === 'Edit' || tool === 'Write' || tool === 'NotebookEdit') return ['knitting', 'Poprawia kod…']
   if (tool === 'Agent' || tool === 'Task') return ['thinking', 'Woła pomocnika…']
   return ['thinking', 'Myśli…']
@@ -116,9 +117,11 @@ async function pose($: Dollar, p: Pose, label: string, ms = 0) {
   if (ms) $.clock.after(ms + 50, () => void update($, activity, a => (a.until === until ? { pose: 'thinking' as Pose, label: 'Myśli…', until: 0 } : a)))
 }
 
-async function refreshUsage($: Dollar): Promise<{ causes: string[]; tokens: number }> {
+async function refreshUsage($: Dollar, withWindow = false): Promise<{ causes: string[]; tokens: number }> {
   try {
-    const u = await $.session.usage()
+    const u = await $.session.usage(withWindow ? { breakdown: 'summary' } : undefined)
+    const b = u.context.breakdown
+    if (b) await update($, compactAt, () => (b.isAutoCompactEnabled ? b.rawMaxTokens : null))
     const pct = u.context.percent ?? (u.context.tokens ? (100 * u.context.tokens) / u.context.window : null)
     const pc = u.promptCache
     await update($, usage, () => ({
@@ -170,6 +173,22 @@ async function setLevel($: Dollar, level: PonytailLevel) {
   await $.store.set('ponytailLevel', level)
 }
 
+async function cycleCompactAt($: Dollar) {
+  const current = await read($, compactAt)
+  const args = current === 300_000 ? '200k' : current === 200_000 ? 'auto' : '300k'
+  await pose($, 'sweeping', `Ustawia kompaktowanie: ${args}`, 3000)
+  try {
+    await $.command.run({ command: 'autocompact', args })
+  } catch (err) {
+    $.ui.toast(`Bożenka: nie udało się ustawić progu (${err instanceof Error ? err.message : String(err)}). Wpisz /autocompact ${args}.`, { timeoutMs: 8000 })
+    return
+  }
+  await refreshUsage($, true)
+  $.ui.toast(`Bożenka: rozmowa będzie kompaktowana, gdy zbliży się do ${compactText(await read($, compactAt))} tok (ustawienie tego modelu).`, { timeoutMs: 6000 })
+}
+
+const compactText = (at: number | null) => (at === null ? 'off' : `${Math.round(at / 1000)}k`)
+
 /** Short names for the rate-limit windows the band shows. */
 function limitName(kind: string): string {
   if (kind === 'five_hour') return '5h'
@@ -191,7 +210,7 @@ function untilText(ms: number): string {
 export const register: Register = on => {
   // ---- session-local memory (resets on reload; the atoms survive) ----
   let ignored: RegExp[] = []
-  const seen = new Map<string, string>() // read key -> mtimeMs|size fingerprint
+  const seen = new Map<string, { print: string; chars: number }>()
   let lastRefused: string | null = null
   let failCmd = ''
   let failStreak = 0
@@ -221,7 +240,7 @@ export const register: Register = on => {
     await update($, lifetimeChars, () => life)
     const stored = (await $.store.get('ponytailLevel')) as PonytailLevel | undefined
     if (stored && LEVELS.includes(stored)) await update($, ponytail, () => stored)
-    await refreshUsage($)
+    await refreshUsage($, true)
     ticker?.cancel()
     ticker = $.clock.every(30_000, () => void cacheTick($, live))
     await instructionWatch($)
@@ -264,15 +283,16 @@ export const register: Register = on => {
       } catch {}
       const why = readBlock(path, size, hasRange, ignored)
       if (why) {
-        await bump($, { blocked: 1, savedChars: size ? Math.min(size, 200_000) : 0 })
+        await bump($, { blocked: 1, savedChars: Math.min(size ?? 0, READ_CHARS) })
         await pose($, 'angry', 'Nie pozwoliła czytać śmieci', 4000)
         return { deny: `Bożenka: not read, ${why}.` }
       }
       const key = `${path}|${e.offset ?? ''}|${e.limit ?? ''}|${agent}`
-      if (print && seen.get(key) === print && lastRefused !== key) {
+      const earlier = seen.get(key)
+      if (earlier && earlier.print === print && lastRefused !== key) {
         lastRefused = key
-        await bump($, { readsDeduped: 1, savedChars: size ?? 0 })
-        await pose($, 'sweeping', `Ten plik już był: −${fmtTok(tok(size ?? 0))} tok`, 3000)
+        await bump($, { readsDeduped: 1, savedChars: earlier.chars })
+        await pose($, 'sweeping', `Ten plik już był: −${fmtTok(tok(earlier.chars))} tok`, 3000)
         return { deny: 'Bożenka: file unchanged since you read it earlier in this conversation; that content is still current, use it. If it was compacted away, repeat this exact Read once.' }
       }
       lastRefused = null
@@ -281,14 +301,14 @@ export const register: Register = on => {
           const o = outline(await $.fs.read(path))
           if (o.lines >= MAP_MIN_LINES && o.map) {
             mapped.add(`${path}|${agent}`)
-            await bump($, { mapped: 1, savedChars: Math.max(0, size - o.map.length) })
+            await bump($, { mapped: 1, savedChars: Math.max(0, Math.min(size, READ_CHARS) - o.map.length) })
             await pose($, 'sweeping', `Mapa zamiast ${o.lines} linii`, 3000)
             return { deny: `Bożenka: ${path} has ${o.lines} lines. Outline below; Read only the range you need with offset/limit. Repeat this exact whole-file Read once if you truly need all of it.\n${o.map}` }
           }
         } catch {}
       }
       const r = await next(e)
-      if (print && !r.deny && !r.isError) seen.set(key, print)
+      if (print && !r.deny && !r.isError) seen.set(key, { print, chars: r.text?.length ?? 0 })
       return done(r)
     }
 
@@ -354,7 +374,7 @@ export const register: Register = on => {
       return done(r)
     }
 
-    if (e.tool === 'Bash') {
+    if (e.tool === 'Bash' || e.tool === 'PowerShell') {
       const why = bashBlock(e.command)
       if (why) {
         await bump($, { blocked: 1 })
@@ -401,7 +421,7 @@ export const register: Register = on => {
       type Part = { type: string; text?: string }
       const parts: Part[] = typeof block.content === 'string' ? [{ type: 'text', text: block.content }] : ((block.content ?? []) as Part[])
       const out: Part[] = []
-      const cmd = tool === 'Bash' ? bashCmd.get(String(block.tool_use_id)) : undefined
+      const cmd = tool === 'Bash' || tool === 'PowerShell' ? bashCmd.get(String(block.tool_use_id)) : undefined
       const check = cmd !== undefined && isPureCheck(cmd)
       if (cmd !== undefined) bashCmd.delete(String(block.tool_use_id))
       for (const p of parts) {
@@ -471,12 +491,13 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     const r = await next(e)
+    if (e.agentId) return r
     live.busy = false
-    const { causes, tokens } = await refreshUsage($)
+    const { causes, tokens } = await refreshUsage($, true)
     const step = Math.floor(tokens / 100_000)
     if (tokens >= BIG_CONTEXT && step > live.bigStep) {
       live.bigStep = step
-      $.ui.toast(`Bożenka: rozmowa ma ~${fmtTok(tokens)} tok i każdy krok czyta ją od nowa. Zrób /compact, a do nowego tematu zacznij nową rozmowę.`, { timeoutMs: 10000 })
+      $.ui.toast(`Bożenka: rozmowa ma ~${fmtTok(tokens)} tok i każdy krok czyta ją od nowa. Zrób /compact albo obniż próg przyciskiem „kompakt”; do nowego tematu zacznij nową rozmowę.`, { timeoutMs: 10000 })
     }
     const miss = causes.filter(c => c !== 'unknown').join(',')
     if (miss && miss !== live.lastMiss) {
@@ -508,6 +529,7 @@ export const register: Register = on => {
     const life = await read($, lifetimeChars)
     const a = await read($, activity)
     const level = await read($, ponytail)
+    const compactLabel = `kompakt ${compactText(await read($, compactAt))}`
     const now = await $.clock.now()
     const limits: Limit[] = (u.limits ?? []).filter(l => typeof l.pct === 'number') // older stored state had none
 
@@ -536,6 +558,7 @@ export const register: Register = on => {
           {limits.map(l => <Text key={l.kind}>{limitName(l.kind)} {pct(l.pct)}{reset(l)}</Text>)}
           <Text color="green">{saved}</Text>
           {LEVELS.map(l => <Button key={`pt-${l}`} plain label={l} onPress={() => setLevel($, l)}><Text bold={l === level} dimColor={l !== level}>{l}</Text></Button>)}
+          <Button key="compact-at" plain label={compactLabel} onPress={() => cycleCompactAt($)}><Text dimColor>{compactLabel}</Text></Button>
         </Box>
       )
     }
@@ -571,6 +594,11 @@ export const register: Register = on => {
                   <Text bold={l === level} color={l === level ? TONE.good : undefined} dimColor={l !== level} wrap="clip">{l}</Text>
                 </Button>
               ))}
+            </Box>
+            <Box key="compact" flexShrink={0}>
+              <Button key="compact-at" plain label={compactLabel} onPress={() => cycleCompactAt($)}>
+                <Text dimColor wrap="clip">{compactLabel}</Text>
+              </Button>
             </Box>
           </Box>
         </Box>

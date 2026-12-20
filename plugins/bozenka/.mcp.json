@@ -1,9 +1,8 @@
 {
   "mcpServers": {
     "playwright": {
-      "command": "/opt/homebrew/bin/npx",
-      "args": ["-y", "@playwright/mcp@latest"],
-      "env": { "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" }
+      "command": "npx",
+      "args": ["@playwright/mcp@latest"]
     }
   }
 }

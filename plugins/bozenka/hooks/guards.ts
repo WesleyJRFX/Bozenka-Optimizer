@@ -1,5 +1,7 @@
+import { plain } from './compress'
+
 const ext = (path: string) => {
-  const name = path.split('/').pop() ?? ''
+  const name = path.split(/[\\/]/).pop() ?? ''
   if (/^(Dockerfile|Makefile|Gemfile|Rakefile|Procfile)$/.test(name)) return name.toLowerCase()
   const i = name.lastIndexOf('.')
   return i < 0 ? '' : name.slice(i + 1).toLowerCase()
@@ -140,7 +142,7 @@ const CHECK = /\b(npm|pnpm|yarn|bun)\s+(run\s+)?(test|build|lint|typecheck|type-
 export const isCheck = (cmd: string) => CHECK.test(cmd)
 
 const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g
-const PIPE_FILTER = /^(tail|head|grep|egrep|rg|tee|sort|uniq|wc|cut)\b/
+const PIPE_FILTER = /^(tail|head|grep|egrep|rg|tee|sort|uniq|wc|cut|Select-Object|Select-String|Out-String)\b/i
 
 export function isPureCheck(cmd: string): boolean {
   const segments = cmd.replace(QUOTED, '""').split(/;|&&|\|\||\n/).map(s => s.trim()).filter(Boolean)
@@ -154,12 +156,11 @@ export function isPureCheck(cmd: string): boolean {
   return sawCheck
 }
 
-const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g
 const SUMMARY = /(\b\d+\s+(passed|failed|failing|passing|skipped|pending|errors?|warnings?|tests?|suites?|examples?|failures?)\b|^\s*(Tests?|Test Suites|Snapshots|Time|Duration)\s*:|test result:|^ok\s+\S|^FAIL\b|^---\s*FAIL|^Ran \d+ tests?|^(OK|FAILED)\b|BUILD (SUCCEEDED|FAILED)|\*\* (BUILD|TEST) (SUCCEEDED|FAILED)|Found \d+ errors?|\d+ problems?\s*\(|^error: could not compile|Compiled successfully|Finished\s+`?\w+)/i
 const FAILKEY = /(\bFAIL(ED)?\b|✗|✕|×|●|\berror\b|\bError\b|panicked|assert|Expected|Received|expected|Traceback|Exception|^\s+at\s|^\s*-->\s|:\d+:\d+|^E\s{2,}|^>\s|warning:)/
 
 export function testFilter(raw: string, failed: boolean, archivePath: string | null): { text: string; saved: number } {
-  const lines = raw.replace(ANSI, '').split('\n').filter(l => !/^\s*$/.test(l) && !/\r/.test(l))
+  const lines = plain(raw).split('\n').filter(l => l.trim())
   if (lines.length < 25) return { text: raw, saved: 0 }
   const summary = lines.filter(l => SUMMARY.test(l)).slice(-8)
   const keep = new Set<number>()
@@ -176,7 +177,7 @@ export function testFilter(raw: string, failed: boolean, archivePath: string | n
   return saved > 300 ? { text, saved } : { text: raw, saved: 0 }
 }
 
-export const isSleepPoll = (cmd: string) => /(^|[;&|]\s*)sleep\s+\d+/.test(cmd) || /\bwhile\b[^;]*;\s*do\b[\s\S]*\bsleep\b/.test(cmd)
+export const isSleepPoll = (cmd: string) => /(^|[;&|{]\s*)(Start-Sleep|sleep)\s+(-\w+\s+)?\d+/i.test(cmd) || /\bwhile\b[^;]*;\s*do\b[\s\S]*\bsleep\b/.test(cmd)
 
 export const INSTRUCTION_FILES = ['CLAUDE.md', 'AGENTS.md', '.claude/CLAUDE.md', 'CLAUDE.local.md']
 export const INSTRUCTION_BUDGET = 12_000

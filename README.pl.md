@@ -46,7 +46,7 @@ Poza Bożenki zmienia się z tym, co robi Claude:
 - **Styl odpowiedzi caveman** i **reguły kodu ponytail** w skróconej wersji. Cały tekst Bożenki w prompcie kosztuje około **940 tokenów na zapytanie**, zamiast około 2500 dla oryginalnych zestawów reguł. Przy ponytail ustawionym na `off` jego reguły w ogóle nie są wysyłane.
 
 ### Mniej wyjścia narzędzi w kontekście
-- Długie wyjście Bash, Grep, Glob i MCP jest zwijane. Pełny tekst trafia do `/tmp/bozenka-*.txt` (na Windowsie `C:/tmp`), więc Claude dalej może go przeczytać, gdy trzeba.
+- Długie wyjście Bash, PowerShell, Grep, Glob i MCP jest zwijane. Pełny tekst trafia do `/tmp/bozenka-*.txt` (na Windowsie `C:/tmp`), więc Claude dalej może go przeczytać, gdy trzeba.
 - Wyjście testów, buildu i lintera jest ucinane do błędów i podsumowania.
 - Pliki z kodem ponad 60 KB i 600 linii najpierw zwracają spis. Claude czyta potem tylko potrzebny zakres.
 - `CLAUDE.md` z podfolderu ponad 24 000 znaków trafia do Claude jako początek i spis reszty z numerami linii. Sam plik na dysku się nie zmienia.
@@ -66,6 +66,7 @@ Poza Bożenki zmienia się z tym, co robi Claude:
 - Ostrzeżenie, gdy `CLAUDE.md` albo `AGENTS.md` robi się za duży.
 - Powiadomienie od 200 tys. tokenów rozmowy i potem co 100 tys.: każdy krok czyta całość od nowa. Nie kosztuje tokenów.
 - Podpowiedź przy zapełnianiu kontekstu: od 50% Claude skraca odpowiedzi i wyjście, od 75% proponuje `/compact`, od 90% kończy bieżący krok.
+- Przycisk `kompakt` na pasku ustawia, jak duża może urosnąć rozmowa, zanim Claude Code ją skompaktuje: `300k` → `200k` → `auto`. Uruchamia `/autocompact`, więc wybór zapisuje Claude Code dla bieżącego modelu i zostaje on po usunięciu wtyczki; cofa go `/autocompact auto`. Kompaktowanie rusza około 30 tys. tokenów przed limitem.
 
 ### Reguły kodu, egzekwowane
 - Edycje, które dodają komentarze w kodzie albo zaślepki (`... rest of code`, `not implemented`, `TODO: implement`), są odrzucane. Nowy plik ponad 2000 znaków z komentarzami zostaje zapisany, a Claude dostaje listę linii do usunięcia, żeby nie wysyłać całości drugi raz. Pliki tymczasowe poza repozytorium git są zwolnione.
@@ -101,7 +102,7 @@ W Claude Code:
 Uruchom Claude Code ponownie. Bożenka pojawi się nad promptem.
 
 > [!NOTE]
-> Dołączony `.mcp.json` uruchamia Playwright przez `/opt/homebrew/bin/npx` (Homebrew na Apple Silicon). Na Linuksie, Windowsie albo Macu z Intelem zmień tę ścieżkę na swoje `npx`.
+> Dołączony `.mcp.json` uruchamia Playwright przez `npx`, więc potrzebny jest Node.js dostępny w `PATH`.
 
 ## Użycie
 
@@ -126,6 +127,13 @@ Wznowienie:
 
 ```bash
 rm /tmp/bozenka-pause
+```
+
+Na Windowsie plik to `C:\tmp\bozenka-pause`; w PowerShellu:
+
+```powershell
+New-Item -Force C:\tmp\bozenka-pause
+Remove-Item C:\tmp\bozenka-pause
 ```
 
 **Ścieżki poza zasięgiem.** Wpisz je do pliku `.claudeignore` w katalogu projektu, wzorcami jak w gitignore (`*`, `**`, `/` na końcu).

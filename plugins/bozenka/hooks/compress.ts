@@ -2,7 +2,9 @@
 // nadimtuhin/claude-token-optimizer's guards. No `$` here, so the test can call them directly.
 
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/g
-const PROGRESS = /^\s*(\d{1,3}%|[#=>.\-\s]{10,}\]?|.*\r.*)$/
+const PROGRESS = /^\s*(\d{1,3}%|[#=>.\-\s]{10,}\]?)$/
+
+export const plain = (raw: string) => raw.replace(ANSI, '').replace(/\r+(?=\n|$)/g, '').replace(/[^\n]*\r/g, '')
 
 // Lines that must survive any cut: errors, failures, summaries, exit codes.
 const KEY = /\b(error|errors|err!|fail(ed|ure|ing)?|fatal|panic|exception|traceback|warn(ing)?|denied|not found|cannot|can't|unable|undefined|segfault|assert|expected|exit (code|status)|\d+ (passed|failed|tests?|errors?|warnings?))\b|^\s*at .+:\d+|^\S+:\d+:\d+/i
@@ -33,7 +35,7 @@ function dedupeRuns(lines: string[]): string[] {
 /** CLI / tool output: strip colour codes and progress bars, fold repeats, then head + key lines + tail. */
 export function shrinkOutput(raw: string, archivePath: string | null): Shrunk {
   if (raw.length < MIN_COMPRESS) return { text: raw, saved: 0 }
-  let lines = raw.replace(ANSI, '').split('\n').filter(l => !PROGRESS.test(l) || KEY.test(l))
+  let lines = plain(raw).split('\n').filter(l => !PROGRESS.test(l) || KEY.test(l))
   lines = dedupeRuns(lines)
   let text = lines.join('\n')
   if (lines.length > HEAD + TAIL + 10) {
@@ -57,8 +59,8 @@ export function shrinkSearch(raw: string, archivePath: string | null): Shrunk {
   if (raw.length < MIN_COMPRESS) return { text: raw, saved: 0 }
   const byFile = new Map<string, string[]>()
   const loose: string[] = []
-  for (const l of raw.split('\n')) {
-    const m = /^([^:\n]+):\d+[:-]/.exec(l)
+  for (const l of plain(raw).split('\n')) {
+    const m = /^((?:[A-Za-z]:)?[^:\n]+):\d+[:-]/.exec(l)
     if (!m) { loose.push(l); continue }
     const file = m[1]!
     const hits = byFile.get(file) ?? []
@@ -84,16 +86,19 @@ export function shrinkSearch(raw: string, archivePath: string | null): Shrunk {
 const LOCKFILES = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock|go\.sum|uv\.lock)$/
 const BINARY = /\.(zip|gz|tgz|bz2|xz|7z|rar|jar|war|class|o|a|so|dylib|dll|exe|bin|wasm|pyc|sqlite3?|db|mp4|mov|mp3|wav|woff2?|ttf|otf|ico|DS_Store)$/i
 const VISUAL = /\.(png|jpe?g|gif|webp|bmp|pdf)$/i
+const WHOLE_DISK_FIND = /(^|[;&|]\s*)find\s+["']?(\/|~\/?|\/[a-z]\/?|[a-z]:[\\/]*)["']?(\s|$)/i
+const WHOLE_DISK_LIST = /\b(Get-ChildItem|gci|dir|ls)\b(?=[^|;]*\s-rec)[^|;]*\s["']?([a-z]:[\\/]*|~[\\/]?|\$HOME|\$env:USERPROFILE)["']?(\s|$)/i
 const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g
 const GENERATED = /(^|\/)(node_modules|\.git|dist|build|\.next|\.nuxt|out|coverage|\.venv|venv|__pycache__|\.turbo|\.cache|target\/(debug|release))\/|\.min\.(js|css)$|\.map$/
 export const MAX_READ_BYTES = 256 * 1024
+export const READ_CHARS = 100_000
 
 /** Why a Read of this path should not happen, or null. `ignored` holds .claudeignore patterns. */
 export function readBlock(path: string, size: number | null, hasRange: boolean, ignored: RegExp[]): string | null {
   const unix = path.replace(/\\/g, '/')
   if (LOCKFILES.test(unix)) return 'lock files are machine-written and huge; read package.json / the manifest instead, or Grep the lock file for one package'
   if (BINARY.test(path)) return 'binary file; Read would only return noise'
-  if (GENERATED.test(path)) return 'generated or vendored path (node_modules, dist, build, .git, minified, source map); read the source instead'
+  if (GENERATED.test(unix)) return 'generated or vendored path (node_modules, dist, build, .git, minified, source map); read the source instead'
   if (ignored.some(r => r.test(unix))) return 'path matches .claudeignore'
   if (size !== null && size > MAX_READ_BYTES && !hasRange && !VISUAL.test(path)) return `file is ${Math.round(size / 1024)} KB; Grep for what you need, or Read with offset and limit`
   return null
@@ -102,8 +107,8 @@ export function readBlock(path: string, size: number | null, hasRange: boolean, 
 /** Why this shell command should not run as written, or null. */
 export function bashBlock(cmd: string): string | null {
   const c = cmd.trim()
-  if (/(^|[;&|]\s*)find\s+(\/|~\/?)(\s|$)/.test(c)) return '`find` over / or ~ walks the whole disk; give it the project folder'
-  if (/\b(cat|less|more|head|tail)\s+[^|;&]*node_modules\//.test(c)) return 'reading inside node_modules floods context; read the package docs or Grep for the symbol'
+  if (WHOLE_DISK_FIND.test(c) || WHOLE_DISK_LIST.test(c)) return 'a search over the whole disk or home folder floods context; give it the project folder'
+  if (/\b(cat|less|more|head|tail|type|gc|Get-Content)\s+[^|;&]*node_modules[\\/]/i.test(c)) return 'reading inside node_modules floods context; read the package docs or Grep for the symbol'
   const grep = /\bgrep\s+(-\w*[rR]\w*.*)$/.exec(c.replace(QUOTED, '""').split(/[|;&]/)[0] ?? '')?.[1]
   const paths = (grep ?? '').split(/\s+/).filter(w => w && !/^(-|\d?>)/.test(w)).slice(1)
   if (grep && !/--(exclude-dir|include)/.test(grep) && (!paths.length || paths.some(w => /^(\.\/?|\*|~\/?|\/)$/.test(w)))) return 'bare `grep -r` scans node_modules/.git; use the Grep tool (ripgrep, respects .gitignore) or add --exclude-dir'

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { trimInstructions } from './instructions'
-import { addedComments, addedLines, isCheck, isPureCheck, isSleepPoll, outline, placeholderIn, slopIn, testFilter } from './guards'
+import { addedComments, addedLines, isCheck, isCode, isPureCheck, isSleepPoll, outline, placeholderIn, slopIn, testFilter } from './guards'
 
 test('new comments are found, existing ones and directives are not', async () => {
   const before = 'const a = 1\n// old note\n'
@@ -137,4 +137,29 @@ test('the attachment hook trims a huge nested CLAUDE.md and leaves a small one a
   expect(String(big.text)).toContain('only mapped below')
   expect(String(big.text).length < 17_000).toBe(true)
   expect((await send(`${frame}- one rule`)).text).toBe(`${frame}- one rule`)
+})
+
+test('Windows test output is filtered and PowerShell checks are recognised', async () => {
+  const lines = Array.from({ length: 200 }, (_, i) => `  ✓ case ${i} works (3 ms)`).concat('  ✕ adds numbers (5 ms)', '    Expected: 3', 'Tests:       1 failed, 200 passed, 201 total')
+  const s = testFilter(lines.join('\r\n'), true, null)
+  expect(s.text).toBe(testFilter(lines.join('\n'), true, null).text)
+  expect(s.text.includes('case 5 works')).toBe(false)
+  expect(isCode('C:\\p.x\\Dockerfile')).toBe(true)
+  expect(isPureCheck('npm test | Select-Object -Last 40')).toBe(true)
+  expect(isSleepPoll('while ($true) { Start-Sleep -Seconds 5 }')).toBe(true)
+})
+
+test('a repeated ranged read counts only what that read returned', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  on('fs.stat', (_, e) => {
+    if (e.path.endsWith('bozenka-pause')) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: 240_000, mtimeMs: 1 } } as never
+  })
+  on('tool.call', { tool: 'Read' }, () => ({ result: {}, text: 'x'.repeat(800) }) as never)
+  const read = { tool: 'Read', file_path: '/p/a.txt', offset: 1, limit: 20 } as const
+  await $.tool.call(read)
+  expect(typeof (await $.tool.call(read)).deny).toBe('string')
+  const ui = await $.ui.mount({ plugin: 'bozenka', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, isCollapsed: false, maxRows: 10, bodyColumns: 160 } as never })
+  expect(await ui.find({ type: 'Text', text: '−200 tok' })).not.toBeUndefined()
+  await ui.unmount()
 })
