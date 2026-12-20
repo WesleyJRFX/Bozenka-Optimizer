@@ -115,8 +115,13 @@ test('Windows line endings and paths work like Unix ones', async () => {
 })
 
 test('whole-disk walks are stopped in both shells, project ones are not', async () => {
-  for (const cmd of ['find /c -name x', 'find C:/ -name x', 'find "C:\\" -name x', 'Get-ChildItem C:\\ -Recurse -Filter x', 'gci -Recurse ~', 'Get-Content node_modules\\x\\index.js']) expect(bashBlock(cmd)).not.toBe(null)
-  for (const cmd of ['find /c/p -name x', 'find C:/p -name x', 'Get-ChildItem C:\\p -Recurse', 'Get-ChildItem C:\\', 'ls -lr ~', 'Get-Content src\\a.ts']) expect(bashBlock(cmd)).toBe(null)
+  for (const cmd of ['find /c -name x', 'find C:/ -name x', 'find "C:\\" -name x', 'Get-ChildItem C:\\ -Recurse -Filter x', 'gci -Recurse ~', 'dir C:\\ /s', 'cmd /c "dir /s /b C:\\*.log"', 'cmd //c dir C:\\\\ //s', 'Get-Content node_modules\\x\\index.js']) expect(bashBlock(cmd)).not.toBe(null)
+  for (const cmd of ['find /c/p -name x', 'find C:/p -name x', 'Get-ChildItem C:\\p -Recurse', 'dir C:\\p /s', 'dir C:\\', 'dir /s /b', 'dir C:\\p\\src /b', 'Get-ChildItem C:\\', 'ls -lr ~', 'Get-Content src\\a.ts']) expect(bashBlock(cmd)).toBe(null)
+})
+
+test('a project-wide grep is stopped after other commands too', async () => {
+  for (const cmd of ['cd app && grep -rn foo .', 'cd /p; grep -rn "a;b"', 'cd /p\ngrep -rn foo . | head', 'ls || grep -rn foo . 2>&1']) expect(bashBlock(cmd)).not.toBe(null)
+  for (const cmd of ['cd app && grep -rn foo src/', 'cd app && grep -rn --include=*.ts foo .', 'ls && echo "x && grep -rn foo ."', "cat > a.md <<'EOF'\nrun; grep -rn foo .\nEOF\nls"]) expect(bashBlock(cmd)).toBe(null)
 })
 
 test('long PowerShell output is folded', async ($, on) => {
@@ -136,6 +141,23 @@ test('long PowerShell output is folded', async ($, on) => {
 })
 
 const band = { plugin: 'bozenka', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, isCollapsed: false, maxRows: 10, bodyColumns: 160 } } as never
+
+test('the cache reads as unknown without engine data and as cold only when the engine says so', async ($, on) => {
+  mock.clock(on, { now: 1_700_000_000_000 })
+  let promptCache: unknown
+  on('session.usage', () => ({ value: { context: { tokens: 10, window: 1_000_000, percent: 0 }, rateLimits: [], promptCache } }) as never)
+  on('command.run', { command: 'autocompact' }, () => ({ text: 'set' }))
+  on('ui.toast', () => ({ value: undefined }) as never)
+  const ui = await $.ui.mount(band)
+  const shown: string[] = []
+  for (const value of [undefined, { isWarm: false, ttl: '5m' }, { isWarm: true, ttl: '5m', expiresAt: 1_700_000_240_000 }]) {
+    promptCache = value
+    await ui.press({ key: 'compact-at' })
+    shown.push((await ui.find({ key: 'cache' }))?.text ?? '')
+  }
+  expect(shown.map(s => s.replace('cache', '').trim())).toEqual(['–', 'zimny', '4m'])
+  await ui.unmount()
+})
 
 test('the compaction button steps the engine window 300k, 200k, auto and shows what the engine answers', async ($, on) => {
   on('clock.now', () => ({ value: 1_700_000_000_000 }))

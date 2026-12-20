@@ -91,7 +91,7 @@ It also ships the **Playwright** MCP server for browser work. The filesystem MCP
 ## Install
 
 Requirements:
-- Claude Code with plugin support
+- Claude Code with plugin support; 2.1.335 or newer for the cache timer (older versions show `–`)
 - Node.js, for the Playwright server (`brew install node` on macOS)
 
 In Claude Code:

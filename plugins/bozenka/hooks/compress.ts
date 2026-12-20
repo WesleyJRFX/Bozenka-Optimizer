@@ -88,6 +88,8 @@ const BINARY = /\.(zip|gz|tgz|bz2|xz|7z|rar|jar|war|class|o|a|so|dylib|dll|exe|b
 const VISUAL = /\.(png|jpe?g|gif|webp|bmp|pdf)$/i
 const WHOLE_DISK_FIND = /(^|[;&|]\s*)find\s+["']?(\/|~\/?|\/[a-z]\/?|[a-z]:[\\/]*)["']?(\s|$)/i
 const WHOLE_DISK_LIST = /\b(Get-ChildItem|gci|dir|ls)\b(?=[^|;]*\s-rec)[^|;]*\s["']?([a-z]:[\\/]*|~[\\/]?|\$HOME|\$env:USERPROFILE)["']?(\s|$)/i
+const WHOLE_DISK_DIR = /(^|[;&|"'(\s])dir\s(?=[^|;&]*(?<=\s)\/{1,2}s\b)([^|;&]*\s)?["']?([a-z]:[\\/]*|[\\/]|~[\\/]?|%USERPROFILE%)(\*[^\\/\s"']*)?["']?(\s|$)/i
+const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2(?=\s|$)/g
 const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g
 const GENERATED = /(^|\/)(node_modules|\.git|dist|build|\.next|\.nuxt|out|coverage|\.venv|venv|__pycache__|\.turbo|\.cache|target\/(debug|release))\/|\.min\.(js|css)$|\.map$/
 export const MAX_READ_BYTES = 256 * 1024
@@ -104,14 +106,20 @@ export function readBlock(path: string, size: number | null, hasRange: boolean, 
   return null
 }
 
+function isProjectGrep(command: string): boolean {
+  const args = /\bgrep\s+(-\w*[rR]\w*.*)$/.exec((command.split(/[|&]/)[0] ?? '').trimEnd())?.[1]
+  if (!args || /--(exclude-dir|include)/.test(args)) return false
+  const paths = args.split(/\s+/).filter(w => w && !/^(-|\d?>)/.test(w)).slice(1)
+  return !paths.length || paths.some(w => /^(\.\/?|\*|~\/?|\/)$/.test(w))
+}
+
 /** Why this shell command should not run as written, or null. */
 export function bashBlock(cmd: string): string | null {
   const c = cmd.trim()
-  if (WHOLE_DISK_FIND.test(c) || WHOLE_DISK_LIST.test(c)) return 'a search over the whole disk or home folder floods context; give it the project folder'
+  if (WHOLE_DISK_FIND.test(c) || WHOLE_DISK_LIST.test(c) || WHOLE_DISK_DIR.test(c)) return 'a search over the whole disk or home folder floods context; give it the project folder'
   if (/\b(cat|less|more|head|tail|type|gc|Get-Content)\s+[^|;&]*node_modules[\\/]/i.test(c)) return 'reading inside node_modules floods context; read the package docs or Grep for the symbol'
-  const grep = /\bgrep\s+(-\w*[rR]\w*.*)$/.exec(c.replace(QUOTED, '""').split(/[|;&]/)[0] ?? '')?.[1]
-  const paths = (grep ?? '').split(/\s+/).filter(w => w && !/^(-|\d?>)/.test(w)).slice(1)
-  if (grep && !/--(exclude-dir|include)/.test(grep) && (!paths.length || paths.some(w => /^(\.\/?|\*|~\/?|\/)$/.test(w)))) return 'bare `grep -r` scans node_modules/.git; use the Grep tool (ripgrep, respects .gitignore) or add --exclude-dir'
+  const commands = c.replace(HEREDOC, '').replace(QUOTED, '""').split(/;|&&|\|\||\n/)
+  if (commands.some(isProjectGrep)) return 'bare `grep -r` scans node_modules/.git; use the Grep tool (ripgrep, respects .gitignore) or add --exclude-dir'
   return null
 }
 

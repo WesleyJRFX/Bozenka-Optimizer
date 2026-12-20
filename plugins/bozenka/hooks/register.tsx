@@ -11,7 +11,7 @@ import { levelNote, sections } from './prompt'
 type Dollar = EngineInterface
 
 const ZERO: Stats = { savedChars: 0, compressed: 0, readsDeduped: 0, blocked: 0, loops: 0, nudges: 0, slop: 0, mapped: 0 }
-const NO_USAGE: Usage = { contextPct: null, cacheExpiresAt: null, cacheTtlMs: 300_000, limits: [] }
+const NO_USAGE: Usage = { contextPct: null, cacheExpiresAt: null, isCacheKnown: false, cacheTtlMs: 300_000, limits: [] }
 const IDLE: Activity = { pose: 'idle', label: 'Wszystko gra.', until: 0 }
 const stats = atom({ plugin: 'bozenka', key: 'stats' } as const, ZERO)
 const usage = atom({ plugin: 'bozenka', key: 'usage' } as const, NO_USAGE)
@@ -127,6 +127,7 @@ async function refreshUsage($: Dollar, withWindow = false): Promise<{ causes: st
     await update($, usage, () => ({
       contextPct: pct === null ? null : Math.round(pct),
       cacheExpiresAt: pc?.isWarm && pc.expiresAt ? pc.expiresAt : null,
+      isCacheKnown: pc !== undefined,
       cacheTtlMs: pc?.ttl === '1h' ? 3_600_000 : 300_000,
       limits: u.rateLimits.map(r => ({ kind: r.kind, pct: r.percentUsed, resetsAt: r.resetsAt ? Date.parse(r.resetsAt) : null })),
     }))
@@ -543,6 +544,7 @@ export const register: Register = on => {
     else [p, label] = ['idle', 'Wszystko gra.']
 
     const cacheMin = u.cacheExpiresAt === null ? null : Math.max(0, Math.round((u.cacheExpiresAt - now) / 60_000))
+    const cacheText = !u.isCacheKnown ? '–' : cacheMin === null ? 'zimny' : `${cacheMin}m`
     const cachePct = u.cacheExpiresAt === null ? null : Math.max(0, Math.min(100, (100 * (u.cacheExpiresAt - now)) / u.cacheTtlMs))
     const pct = (v: number | null) => (v === null ? '–' : `${Math.round(v)}%`)
     const saved = `−${fmtTok(tok(s.savedChars))} tok`
@@ -554,7 +556,7 @@ export const register: Register = on => {
         <Box flexDirection="row" columnGap={2}>
           <Text bold>Bożenka</Text>
           <Text>ctx {pct(u.contextPct)}</Text>
-          <Text>cache {cacheMin === null ? 'zimny' : `${cacheMin}m`}</Text>
+          <Text>cache {cacheText}</Text>
           {limits.map(l => <Text key={l.kind}>{limitName(l.kind)} {pct(l.pct)}{reset(l)}</Text>)}
           <Text color="green">{saved}</Text>
           {LEVELS.map(l => <Button key={`pt-${l}`} plain label={l} onPress={() => setLevel($, l)}><Text bold={l === level} dimColor={l !== level}>{l}</Text></Button>)}
@@ -583,7 +585,7 @@ export const register: Register = on => {
           </Box>
           <Box flexDirection="row" flexWrap="nowrap" overflow="hidden" alignItems="center" columnGap={2} flexShrink={1} minWidth={0}>
             {metric('ctx', ring(u.contextPct, toneFor(u.contextPct)), pct(u.contextPct), 'kontekst')}
-            {metric('cache', ring(cachePct, cachePct === null ? TONE.cold : cachePct < 20 ? TONE.caution : TONE.good), cacheMin === null ? 'zimny' : `${cacheMin}m`, 'cache')}
+            {metric('cache', ring(cachePct, cachePct === null ? TONE.cold : cachePct < 20 ? TONE.caution : TONE.good), cacheText, 'cache')}
             {limits.map(l => metric(`lim-${l.kind}`, ring(l.pct, toneFor(l.pct, 60, 85)), `${pct(l.pct)}${reset(l)}`, limitName(l.kind)))}
             <Box key="saved" flexShrink={0}>
               <Text bold color={TONE.good} wrap="clip">{saved}</Text>
