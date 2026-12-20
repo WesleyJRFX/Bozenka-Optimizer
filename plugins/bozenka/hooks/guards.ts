@@ -1,4 +1,4 @@
-import { plain } from './compress'
+import { plain, shellCode } from './compress'
 
 const ext = (path: string) => {
   const name = path.split(/[\\/]/).pop() ?? ''
@@ -105,7 +105,8 @@ const RULES: Rule[] = [
   { test: /\bnew Promise\(\s*(async|\(?\s*resolve\s*\)?\s*=>\s*\{?\s*resolve\()/, issue: 'needless Promise wrapper', fix: 'return the value or the existing promise directly', only: JS },
   { test: /\.then\([^)]*\)\s*\.catch\(\s*\(?\s*\w*\s*\)?\s*=>\s*(\{\s*\}|null|undefined)\s*\)/, issue: 'promise error swallowed', fix: 'handle or propagate the rejection', only: JS },
   { test: /\bif\s*\(\s*\w+\s*(===?|!==?)\s*(true|false)\s*\)/, issue: 'comparison to a boolean literal', fix: 'use the boolean directly', only: JS },
-  { test: /\bString\(\s*['"`]|\bNumber\(\s*\d|\blist\(\s*\[|\bstr\(\s*['"]/, issue: 'redundant cast of a value that already has that type', fix: 'drop the cast' },
+  { test: /\bString\(\s*['"`]|\bNumber\(\s*\d/, issue: 'redundant cast of a value that already has that type', fix: 'drop the cast', only: JS },
+  { test: /\blist\(\s*\[|\bstr\(\s*['"]/, issue: 'redundant cast of a value that already has that type', fix: 'drop the cast', only: PY },
 ]
 
 export type Finding = { line: string; issue: string; fix: string }
@@ -123,17 +124,19 @@ export function slopIn(path: string, added: string[]): Finding[] {
   return out.slice(0, 8)
 }
 
-const OUTLINE = /^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(async\s+)?(function\*?\s+\w|class\s+\w|interface\s+\w|type\s+\w+\s*[=<]|enum\s+\w|const\s+\w+\s*[:=]\s*(async\s*)?(\(|function|\w+\s*=>)|def\s+\w|fn\s+\w|pub(\(\w+\))?\s+(fn|struct|enum|trait|mod|const|type)\b|impl\b|trait\s+\w|struct\s+\w|mod\s+\w|func\s+|module\s+\w|(public|private|protected|internal|static|override)\s+[\w<>\[\], ]+\s+\w+\s*\(|@(app|router)\.\w+|describe\(|it\(|test\()/
+const OUTLINE = /^\s*(export\s+)?(default\s+)?(declare\s+)?(abstract\s+)?(async\s+)?(local\s+)?(function\*?\s+\w|add(Event|Command)Handler\(|class\s+\w|interface\s+\w|type\s+\w+\s*[=<]|enum\s+\w|const\s+\w+\s*[:=]\s*(async\s*)?(\(|function|\w+\s*=>)|def\s+\w|fn\s+\w|pub(\(\w+\))?\s+(fn|struct|enum|trait|mod|const|type)\b|impl\b|trait\s+\w|struct\s+\w|mod\s+\w|func\s+|module\s+\w|(public|private|protected|internal|static|override)\s+[\w<>\[\], ]+\s+\w+\s*\(|@(app|router)\.\w+|describe\(|it\(|test\()/
 
 export function outline(text: string): { lines: number; map: string } {
   const all = text.split('\n')
   const hits: string[] = []
   all.forEach((l, i) => {
-    if (OUTLINE.test(l) && hits.length < 150) hits.push(`L${i + 1}: ${l.trim().slice(0, 110)}`)
+    if (OUTLINE.test(l)) hits.push(`L${i + 1}: ${l.trim().slice(0, 110)}`)
   })
-  return { lines: all.length, map: hits.join('\n') }
+  const rest = hits.length > MAP_LINES ? [`… ${hits.length - MAP_LINES} more definitions below; Grep the file for a name`] : []
+  return { lines: all.length, map: [...hits.slice(0, MAP_LINES), ...rest].join('\n') }
 }
 
+const MAP_LINES = 150
 export const MAP_MIN_LINES = 600
 export const MAP_MIN_BYTES = 60_000
 
@@ -177,7 +180,15 @@ export function testFilter(raw: string, failed: boolean, archivePath: string | n
   return saved > 300 ? { text, saved } : { text: raw, saved: 0 }
 }
 
-export const isSleepPoll = (cmd: string) => /(^|[;&|{]\s*)(Start-Sleep|sleep)\s+(-\w+\s+)?\d+/i.test(cmd) || /\bwhile\b[^;]*;\s*do\b[\s\S]*\bsleep\b/.test(cmd)
+const SLEEP = /(?:^|[;&|\n]\s*)(?:Start-Sleep|sleep)\s+(-\w+\s+)?(\d+(?:\.\d+)?)([mh]?)/gi
+const LOOPED_SLEEP = /\b(for|foreach|while|until)\b[\s\S]*(\bdo\b|\{)[\s\S]*\bsleep\b/i
+const MIN_POLL_SECONDS = 10
+
+export function isSleepPoll(cmd: string): boolean {
+  const code = shellCode(cmd)
+  if (LOOPED_SLEEP.test(code)) return false
+  return [...code.matchAll(SLEEP)].some(([, flag = '', n, unit = '']) => !/^-m/i.test(flag) && Number(n) * ({ m: 60, h: 3600 }[unit.toLowerCase()] ?? 1) >= MIN_POLL_SECONDS)
+}
 
 export const INSTRUCTION_FILES = ['CLAUDE.md', 'AGENTS.md', '.claude/CLAUDE.md', 'CLAUDE.local.md']
 export const INSTRUCTION_BUDGET = 12_000

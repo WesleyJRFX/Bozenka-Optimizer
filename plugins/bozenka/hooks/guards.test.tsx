@@ -146,7 +146,62 @@ test('Windows test output is filtered and PowerShell checks are recognised', asy
   expect(s.text.includes('case 5 works')).toBe(false)
   expect(isCode('C:\\p.x\\Dockerfile')).toBe(true)
   expect(isPureCheck('npm test | Select-Object -Last 40')).toBe(true)
-  expect(isSleepPoll('while ($true) { Start-Sleep -Seconds 5 }')).toBe(true)
+})
+
+test('only long bare sleeps count as polling', async () => {
+  for (const cmd of ['sleep 30; gh run view 1', 'cd /p && sleep 2m', 'Start-Sleep -Seconds 45; Get-Content a.log', 'echo a\nsleep 10']) expect(isSleepPoll(cmd)).toBe(true)
+  for (const cmd of ['(node s.mjs &) ; sleep 3; curl localhost', 'Start-Sleep -Milliseconds 2200', 'until curl -s x; do sleep 30; done', 'while ($true) { Start-Sleep -Seconds 15 }', "cat > w.sh <<'E'\nsleep 60\nE\nls"]) expect(isSleepPoll(cmd)).toBe(false)
+})
+
+test('the outline shows Lua locals and handlers and says what it left out', async () => {
+  const lua = ['local function open(id)', '  local x = 1', 'end', 'function close()', 'end', 'addEventHandler("onClientRender", root, draw)'].join('\n')
+  expect(outline(lua).map.split('\n').map(l => l.split(':')[0])).toEqual(['L1', 'L4', 'L6'])
+  expect(outline(Array.from({ length: 200 }, (_, i) => `def f${i}():`).join('\n')).map.includes('50 more definitions')).toBe(true)
+})
+
+test('a custom str() in JavaScript is not a redundant cast', async () => {
+  expect(slopIn('/p/a.mjs', ['parts.push(str(""))']).length).toBe(0)
+  expect(slopIn('/p/a.py', ['x = str("a")']).length).toBe(1)
+})
+
+test('a comment already in a notebook cell may stay, a new one may not', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  on('fs.stat', () => { throw new Error('ENOENT') })
+  on('fs.read', () => ({ value: JSON.stringify({ cells: [{ source: ['# old note\n', 'x = 1'] }] }) }) as never)
+  on('tool.call', { tool: 'NotebookEdit' }, () => ({ result: {}, text: 'ok' }) as never)
+  const edit = (new_source: string) => $.tool.call({ tool: 'NotebookEdit', notebook_path: '/p/n.ipynb', cell_id: 'c1', new_source } as never)
+  expect((await edit('# old note\nx = 2')).deny).toBeUndefined()
+  expect(typeof (await edit('# new note\nx = 2')).deny).toBe('string')
+})
+
+test('two reads refused together can both be repeated once', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  on('fs.stat', (_, e) => {
+    if (e.path.endsWith('bozenka-pause')) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: 10, mtimeMs: 1 } } as never
+  })
+  on('tool.call', { tool: 'Read' }, () => ({ result: {}, text: 'x' }) as never)
+  const round = async () => {
+    const out: boolean[] = []
+    for (const file_path of ['/p/a.txt', '/p/b.txt']) out.push((await $.tool.call({ tool: 'Read', file_path })).deny !== undefined)
+    return out
+  }
+  expect([await round(), await round(), await round(), await round()]).toEqual([[false, false], [true, true], [false, false], [true, true]])
+})
+
+test('another PDF page range is not a repeated read and allow_large is honoured', async ($, on) => {
+  on('clock.now', () => ({ value: 1_700_000_000_000 }))
+  on('fs.stat', (_, e) => {
+    if (e.path.endsWith('bozenka-pause')) throw new Error('ENOENT')
+    return { value: { kind: 'file', size: 900_000, mtimeMs: 1 } } as never
+  })
+  on('tool.call', { tool: 'Read' }, () => ({ result: {}, text: 'x' }) as never)
+  const read = async (extra: object) => (await $.tool.call({ tool: 'Read', ...extra } as never)).deny
+  expect(await read({ file_path: '/p/a.pdf', pages: '1-5' })).toBeUndefined()
+  expect(await read({ file_path: '/p/a.pdf', pages: '6-10' })).toBeUndefined()
+  expect(typeof (await read({ file_path: '/p/a.pdf', pages: '6-10' }))).toBe('string')
+  expect(typeof (await read({ file_path: '/p/a.log' }))).toBe('string')
+  expect(await read({ file_path: '/p/a.log', allow_large: true })).toBeUndefined()
 })
 
 test('a repeated ranged read counts only what that read returned', async ($, on) => {

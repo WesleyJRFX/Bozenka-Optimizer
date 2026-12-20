@@ -86,10 +86,13 @@ export function shrinkSearch(raw: string, archivePath: string | null): Shrunk {
 const LOCKFILES = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|Pipfile\.lock|composer\.lock|Gemfile\.lock|go\.sum|uv\.lock)$/
 const BINARY = /\.(zip|gz|tgz|bz2|xz|7z|rar|jar|war|class|o|a|so|dylib|dll|exe|bin|wasm|pyc|sqlite3?|db|mp4|mov|mp3|wav|woff2?|ttf|otf|ico|DS_Store)$/i
 const VISUAL = /\.(png|jpe?g|gif|webp|bmp|pdf)$/i
-const WHOLE_DISK_FIND = /(^|[;&|]\s*)find\s+["']?(\/|~\/?|\/[a-z]\/?|[a-z]:[\\/]*)["']?(\s|$)/i
-const WHOLE_DISK_LIST = /\b(Get-ChildItem|gci|dir|ls)\b(?=[^|;]*\s-rec)[^|;]*\s["']?([a-z]:[\\/]*|~[\\/]?|\$HOME|\$env:USERPROFILE)["']?(\s|$)/i
-const WHOLE_DISK_DIR = /(^|[;&|"'(\s])dir\s(?=[^|;&]*(?<=\s)\/{1,2}s\b)([^|;&]*\s)?["']?([a-z]:[\\/]*|[\\/]|~[\\/]?|%USERPROFILE%)(\*[^\\/\s"']*)?["']?(\s|$)/i
+const WHOLE_DISK_FIND = /(^|[;&|\n]\s*)find\s+["']?(\/|~\/?|\/[a-z]\/?|[a-z]:[\\/]*)["']?(\s|$)/i
+const WHOLE_DISK_LIST = /\b(Get-ChildItem|gci|dir|ls)\b(?=[^|;\n]*\s-rec)[^|;\n]*\s["']?([a-z]:[\\/]*|~[\\/]?|\$HOME|\$env:USERPROFILE)["']?(\s|$)/i
+const WHOLE_DISK_DIR = /(^|[;&|"'(\s])dir\s(?=[^|;&\n]*(?<=\s)\/{1,2}s\b)([^|;&\n]*\s)?["']?([a-z]:[\\/]*|[\\/]|~[\\/]?|%USERPROFILE%)(\*[^\\/\s"']*)?["']?(\s|$)/i
 const HEREDOC = /<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2(?=\s|$)/g
+const IN_MODULES = /(^|[;&|({"'\n]\s*)(cat|less|more|head|tail|type|gc|Get-Content)\s+[^|;&\n]*node_modules[\\/]/i
+const PS_HERE = /@(['"])\r?\n[\s\S]*?\n\1@/g
+const QUOTED_TEXT = /(?<!(?:\s-c|\s\/{1,2}c|-Command)\s+)('[^']*'|"(?:\\.|[^"\\])*")/gi
 const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g
 const GENERATED = /(^|\/)(node_modules|\.git|dist|build|\.next|\.nuxt|out|coverage|\.venv|venv|__pycache__|\.turbo|\.cache|target\/(debug|release))\/|\.min\.(js|css)$|\.map$/
 export const MAX_READ_BYTES = 256 * 1024
@@ -100,7 +103,7 @@ export function readBlock(path: string, size: number | null, hasRange: boolean, 
   const unix = path.replace(/\\/g, '/')
   if (LOCKFILES.test(unix)) return 'lock files are machine-written and huge; read package.json / the manifest instead, or Grep the lock file for one package'
   if (BINARY.test(path)) return 'binary file; Read would only return noise'
-  if (GENERATED.test(unix)) return 'generated or vendored path (node_modules, dist, build, .git, minified, source map); read the source instead'
+  if (GENERATED.test(unix) && !VISUAL.test(path)) return 'generated or vendored path (node_modules, dist, build, .git, minified, source map); read the source instead'
   if (ignored.some(r => r.test(unix))) return 'path matches .claudeignore'
   if (size !== null && size > MAX_READ_BYTES && !hasRange && !VISUAL.test(path)) return `file is ${Math.round(size / 1024)} KB; Grep for what you need, or Read with offset and limit`
   return null
@@ -113,12 +116,16 @@ function isProjectGrep(command: string): boolean {
   return !paths.length || paths.some(w => /^(\.\/?|\*|~\/?|\/)$/.test(w))
 }
 
+export function shellCode(cmd: string): string {
+  return cmd.replace(HEREDOC, '').replace(PS_HERE, '""').replace(QUOTED_TEXT, q => (/[\s;&|]/.test(q) ? '""' : q)).trim()
+}
+
 /** Why this shell command should not run as written, or null. */
 export function bashBlock(cmd: string): string | null {
-  const c = cmd.trim()
+  const c = shellCode(cmd)
   if (WHOLE_DISK_FIND.test(c) || WHOLE_DISK_LIST.test(c) || WHOLE_DISK_DIR.test(c)) return 'a search over the whole disk or home folder floods context; give it the project folder'
-  if (/\b(cat|less|more|head|tail|type|gc|Get-Content)\s+[^|;&]*node_modules[\\/]/i.test(c)) return 'reading inside node_modules floods context; read the package docs or Grep for the symbol'
-  const commands = c.replace(HEREDOC, '').replace(QUOTED, '""').split(/;|&&|\|\||\n/)
+  if (IN_MODULES.test(c)) return 'reading inside node_modules floods context; read the package docs or Grep for the symbol'
+  const commands = c.replace(QUOTED, '""').split(/;|&&|\|\||\n/)
   if (commands.some(isProjectGrep)) return 'bare `grep -r` scans node_modules/.git; use the Grep tool (ripgrep, respects .gitignore) or add --exclude-dir'
   return null
 }

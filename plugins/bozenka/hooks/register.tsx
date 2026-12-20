@@ -39,6 +39,7 @@ const MISS: Record<string, string> = {
 const PAUSE_FILE = '/tmp/bozenka-pause'
 const TOOL_POSE_MS = 2500
 const BIG_WRITE = 2_000
+const REPEAT_WITHIN = 20
 const BIG_CONTEXT = 200_000
 
 type Live = { busy: boolean; warnedFor: number; lastMiss: string; bigStep: number }
@@ -105,6 +106,11 @@ async function isInRepo($: Dollar, path: string): Promise<boolean> {
     if (found) return true
   }
   return false
+}
+
+function cellText(notebook: string): string {
+  const { cells } = JSON.parse(notebook) as { cells: { source: string | string[] }[] }
+  return cells.map(c => [c.source].flat().join('')).join('\n')
 }
 
 async function pose($: Dollar, p: Pose, label: string, ms = 0) {
@@ -212,7 +218,7 @@ export const register: Register = on => {
   // ---- session-local memory (resets on reload; the atoms survive) ----
   let ignored: RegExp[] = []
   const seen = new Map<string, { print: string; chars: number }>()
-  let lastRefused: string | null = null
+  const refused = new Map<string, number>()
   let failCmd = ''
   let failStreak = 0
   let lastNudged = -1
@@ -221,7 +227,6 @@ export const register: Register = on => {
   const mapped = new Set<string>()
   const skills = new Set<string>()
   const trimmed = new Set<string>()
-  let lastSkillRefused: string | null = null
   let sleeps = 0
   let toolSeq = 0
   let archiveDir = '/tmp'
@@ -264,6 +269,13 @@ export const register: Register = on => {
     const agent = e.agentId ?? ''
     const [p, label] = poseForTool(e.tool)
     const seq = ++toolSeq
+    const refuseOnce = (key: string) => {
+      const at = refused.get(key)
+      refused.delete(key)
+      if (at !== undefined && seq - at <= REPEAT_WITHIN) return false
+      refused.set(key, seq)
+      return true
+    }
     await pose($, p, label)
     const done = async <R,>(r: R) => {
       $.clock.after(TOOL_POSE_MS, () => {
@@ -274,7 +286,7 @@ export const register: Register = on => {
 
     if (e.tool === 'Read') {
       const path = e.file_path
-      const hasRange = e.offset !== undefined || e.limit !== undefined
+      const hasRange = e.offset !== undefined || e.limit !== undefined || e.allow_large === true
       let print: string | null = null
       let size: number | null = null
       try {
@@ -288,15 +300,13 @@ export const register: Register = on => {
         await pose($, 'angry', 'Nie pozwoliła czytać śmieci', 4000)
         return { deny: `Bożenka: not read, ${why}.` }
       }
-      const key = `${path}|${e.offset ?? ''}|${e.limit ?? ''}|${agent}`
+      const key = `${path}|${e.offset ?? ''}|${e.limit ?? ''}|${e.pages ?? ''}|${agent}`
       const earlier = seen.get(key)
-      if (earlier && earlier.print === print && lastRefused !== key) {
-        lastRefused = key
+      if (earlier && earlier.print === print && refuseOnce(key)) {
         await bump($, { readsDeduped: 1, savedChars: earlier.chars })
         await pose($, 'sweeping', `Ten plik już był: −${fmtTok(tok(earlier.chars))} tok`, 3000)
         return { deny: 'Bożenka: file unchanged since you read it earlier in this conversation; that content is still current, use it. If it was compacted away, repeat this exact Read once.' }
       }
-      lastRefused = null
       if (!hasRange && size && size >= MAP_MIN_BYTES && isCode(path) && !mapped.has(`${path}|${agent}`)) {
         try {
           const o = outline(await $.fs.read(path))
@@ -328,6 +338,7 @@ export const register: Register = on => {
         try { before = await $.fs.read(path) } catch { before = null }
         after = e.content
       } else {
+        try { before = cellText(await $.fs.read(path)) } catch { before = null }
         after = e.edit_mode === 'delete' || e.cell_type === 'markdown' ? '' : e.new_source
         checked = 'cell.py'
       }
@@ -364,12 +375,10 @@ export const register: Register = on => {
 
     if (e.tool === 'Skill') {
       const key = `${e.skill}|${e.args ?? ''}|${agent}`
-      if (skills.has(key) && lastSkillRefused !== key) {
-        lastSkillRefused = key
+      if (skills.has(key) && refuseOnce(`skill:${key}`)) {
         await bump($, { readsDeduped: 1 })
         return { deny: `Bożenka: skill ${e.skill} is already loaded above in this conversation; follow that copy. Call it again once only if it was compacted away.` }
       }
-      lastSkillRefused = null
       const r = await next(e)
       if (!r.deny && !r.isError) skills.add(key)
       return done(r)
@@ -481,6 +490,7 @@ export const register: Register = on => {
 
   on('session.compact', async ($, e, next) => {
     seen.clear()
+    refused.clear()
     mapped.clear()
     skills.clear()
     trimmed.clear()

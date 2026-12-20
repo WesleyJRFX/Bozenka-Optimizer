@@ -124,6 +124,19 @@ test('a project-wide grep is stopped after other commands too', async () => {
   for (const cmd of ['cd app && grep -rn foo src/', 'cd app && grep -rn --include=*.ts foo .', 'ls && echo "x && grep -rn foo ."', "cat > a.md <<'EOF'\nrun; grep -rn foo .\nEOF\nls"]) expect(bashBlock(cmd)).toBe(null)
 })
 
+test('text inside heredocs, quotes and find filters is not taken for a command', async () => {
+  for (const cmd of [
+    "find . -type f -not -path '*/node_modules/*' | head",
+    "cat > t.js <<'EOF'\nconst a = require(\"/tmp/node_modules/x\"); Get-ChildItem C:\\ -Recurse\nEOF\nnode t.js",
+    "@'\nfind / -name x; cat node_modules/a.js\n'@ | Set-Content a.txt",
+    'git commit -m "fix; find / -name x"',
+    'echo "dir C:\\ /s"',
+  ]) expect(bashBlock(cmd)).toBe(null)
+  for (const cmd of ['cd /p\nfind / -name x', 'powershell -Command "Get-ChildItem C:\\ -Recurse"', 'cd p && cat node_modules/x/index.js', 'bash -c "cat node_modules/x/index.js"']) expect(bashBlock(cmd)).not.toBe(null)
+  expect(readBlock('C:\\p\\out\\render.png', 10, false, [])).toBe(null)
+  expect(readBlock('C:\\p\\out\\bundle.js', 10, false, [])).not.toBe(null)
+})
+
 test('long PowerShell output is folded', async ($, on) => {
   mock.clock(on, { now: 1_700_000_000_000 })
   on('fs.stat', () => { throw new Error('ENOENT') })
