@@ -23,6 +23,7 @@ export type Usage = {
   contextPct: number | null
   /** When the prompt cache goes cold (epoch ms), or null when it is cold or unknown. */
   cacheExpiresAt: number | null
+  isCacheKnown: boolean
   /** The cache's TTL in ms (5 min or 1 h). */
   cacheTtlMs: number
   /** Every rate-limit window the account reports (five_hour, seven_day, seven_day_opus, …). */

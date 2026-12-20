@@ -89,7 +89,7 @@ W zestawie jest też serwer MCP **Playwright** do pracy z przeglądarką. Serwer
 ## Instalacja
 
 Wymagania:
-- Claude Code z obsługą wtyczek
+- Claude Code z obsługą wtyczek; licznik cache działa od wersji 2.1.335 (starsze pokazują `–`)
 - Node.js dla serwera Playwright (`brew install node` na macOS)
 
 W Claude Code:
