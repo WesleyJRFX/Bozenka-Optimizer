@@ -1,6 +1,5 @@
 {
   "name": "bozenka",
-  "version": "0.4.0",
   "description": "Bożenka Optimizer: always-on token saver. Caveman + ponytail rules, token-optimizer compression and guards, Elephant-Goldfish Model and unslop skills, the Playwright server, with a status band above the prompt.",
   "types": "./types/index.d.ts",
   "author": {
