@@ -43,7 +43,13 @@ Poza Bożenki zmienia się z tym, co robi Claude:
 ## Co robi
 
 ### Krótsze prompty
-- **Styl odpowiedzi caveman** i **reguły kodu ponytail** w skróconej wersji. Cały tekst Bożenki w prompcie kosztuje około **940 tokenów na zapytanie**, zamiast około 2500 dla oryginalnych zestawów reguł. Przy ponytail ustawionym na `off` jego reguły w ogóle nie są wysyłane.
+- **Styl odpowiedzi caveman** i **reguły kodu ponytail** w skróconej wersji. Cały tekst Bożenki w prompcie kosztuje około **1300 tokenów na zapytanie**, zamiast około 3300 dla oryginalnych zestawów reguł. Przy ponytail ustawionym na `off` jego reguły w ogóle nie są wysyłane.
+
+### Mniejszy początek każdego zapytania
+- Rzadko potrzebne narzędzia czekają za ToolSearch, a Claude wczytuje je, gdy są potrzebne: Workflow, Artifact i podobne wbudowane, PowerShell tam, gdzie jest Bash, oraz narzędzia serwerów podłączonych przez aplikację desktopową albo claude.ai. Serwery, które sam skonfigurowałeś, zostają tak, jak je ustawiłeś.
+- Lista czekających narzędzi jest pogrupowana według serwera, więc każda nazwa kosztuje mniej.
+- Subagenty dostają krótszą listę skilli: zostaje każda nazwa, opis jest ucinany do około 120 znaków, a jego zasady („nie używaj do…”, „tylko gdy…”) zostają. Główna rozmowa ma pełną listę.
+- Zysk rośnie z liczbą narzędzi: około 25 000 tokenów mniej w każdym zapytaniu w sesji desktopowej z wieloma serwerami, około 5000 w gołym terminalu, a z włączonym narzędziem PowerShell w obu przypadkach o około 4000 więcej. Wczytanie czekającego narzędzia kosztuje Claude jeden dodatkowy krok.
 
 ### Mniej wyjścia narzędzi w kontekście
 - Długie wyjście Bash, PowerShell, Grep, Glob i MCP jest zwijane. Pełny tekst trafia do `/tmp/bozenka-*.txt` (na Windowsie `C:/tmp`), więc Claude dalej może go przeczytać, gdy trzeba.
@@ -64,9 +70,9 @@ Poza Bożenki zmienia się z tym, co robi Claude:
 - Powiadomienia, gdy cache promptu zaraz wygaśnie albo został pominięty.
 - Reguły kompakcji: zostają decyzje, ścieżki, działające komendy, otwarte błędy i twoje ostatnie polecenia; wypada surowe wyjście i porzucone próby.
 - Ostrzeżenie, gdy `CLAUDE.md` albo `AGENTS.md` robi się za duży.
-- Powiadomienie od 200 tys. tokenów rozmowy i potem co 100 tys.: każdy krok czyta całość od nowa. Nie kosztuje tokenów.
+- Powiadomienie od 200 tys. tokenów rozmowy i potem co 100 tys.: każdy krok czyta całość od nowa, więc nowy temat jest tańszy w nowej rozmowie. Od 400 tys. podpowiada też `/compact`. Nie kosztuje tokenów.
 - Podpowiedź przy zapełnianiu kontekstu: od 50% Claude skraca odpowiedzi i wyjście, od 75% proponuje `/compact`, od 90% kończy bieżący krok.
-- Przycisk `kompakt` na pasku ustawia, jak duża może urosnąć rozmowa, zanim Claude Code ją skompaktuje: `300k` → `200k` → `auto`. Uruchamia `/autocompact`, więc wybór zapisuje Claude Code dla bieżącego modelu i zostaje on po usunięciu wtyczki; cofa go `/autocompact auto`. Kompaktowanie rusza około 30 tys. tokenów przed limitem.
+- Przycisk `kompakt` na pasku ustawia, jak duża może urosnąć rozmowa, zanim Claude Code ją skompaktuje: `300k` albo `auto`. Niższego progu nie ma celowo: po kompakcji Claude czyta pliki od nowa, więc w sesji z wieloma narzędziami limit 200k kosztuje więcej, a nie mniej. Przycisk uruchamia `/autocompact`, więc wybór zapisuje Claude Code dla bieżącego modelu i zostaje on po usunięciu wtyczki; cofa go `/autocompact auto`. Kompaktowanie rusza około 30 tys. tokenów przed limitem.
 
 ### Reguły kodu, egzekwowane
 - Edycje, które dodają komentarze w kodzie albo zaślepki (`... rest of code`, `not implemented`, `TODO: implement`), są odrzucane. Nowy plik ponad 2000 znaków z komentarzami zostaje zapisany, a Claude dostaje listę linii do usunięcia, żeby nie wysyłać całości drugi raz. Pliki tymczasowe poza repozytorium git są zwolnione.

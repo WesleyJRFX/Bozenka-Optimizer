@@ -7,6 +7,7 @@ import { TONE, mascot, ring, toneFor } from './look'
 import { INSTRUCTION_BUDGET, INSTRUCTION_FILES, MAP_MIN_BYTES, MAP_MIN_LINES, addedComments, addedLines, isCode, isPureCheck, isSleepPoll, isTemp, outline, placeholderIn, slopIn, testFilter } from './guards'
 import { trimInstructions } from './instructions'
 import { levelNote, sections } from './prompt'
+import { RARELY_USED, groupTools, isPinnedByUser, trimSkills } from './start'
 
 type Dollar = EngineInterface
 
@@ -41,6 +42,7 @@ const TOOL_POSE_MS = 2500
 const BIG_WRITE = 2_000
 const REPEAT_WITHIN = 20
 const BIG_CONTEXT = 200_000
+const HUGE_CONTEXT = 400_000
 
 type Live = { busy: boolean; warnedFor: number; lastMiss: string; bigStep: number }
 
@@ -182,7 +184,7 @@ async function setLevel($: Dollar, level: PonytailLevel) {
 
 async function cycleCompactAt($: Dollar) {
   const current = await read($, compactAt)
-  const args = current === 300_000 ? '200k' : current === 200_000 ? 'auto' : '300k'
+  const args = current === 300_000 ? 'auto' : '300k'
   await pose($, 'sweeping', `Ustawia kompaktowanie: ${args}`, 3000)
   try {
     await $.command.run({ command: 'autocompact', args })
@@ -227,6 +229,7 @@ export const register: Register = on => {
   const mapped = new Set<string>()
   const skills = new Set<string>()
   const trimmed = new Set<string>()
+  let isPlacing = false
   let sleeps = 0
   let toolSeq = 0
   let archiveDir = '/tmp'
@@ -488,6 +491,37 @@ export const register: Register = on => {
     return next({ ...e, text: s.text })
   })
 
+  on('tool.offer', { tool: RARELY_USED }, async ($, e, next) => {
+    if (e.for === 'list' && !isPlacing) {
+      isPlacing = true
+      await refreshUsage($, true)
+      isPlacing = false
+    }
+    return next(e)
+  })
+
+  on('tool.describe', { tool: RARELY_USED }, async ($, e, next) => {
+    const r = await next(e)
+    if (r.isDeferred !== undefined) return r
+    const names = (await $.tool.list()).map(t => t.name)
+    const stays = isPinnedByUser(e.tool, e.mcpServer?.type) || !names.includes('ToolSearch') || (e.tool === 'PowerShell' && !names.includes('Bash')) || (await paused($))
+    return stays ? r : { ...r, isDeferred: true }
+  })
+
+  on('prompt.attachment', { type: 'skill_listing' }, async ($, e, next) => {
+    if (!e.agentId || (await paused($))) return next(e)
+    const s = trimSkills(e.text)
+    await bump($, { savedChars: s.saved })
+    return next({ ...e, text: s.text })
+  })
+
+  on('prompt.attachment', { type: 'deferred_tools_delta' }, async ($, e, next) => {
+    if (e.text.includes('ready to use:') || (await paused($))) return next(e)
+    const s = groupTools(e.text)
+    await bump($, { savedChars: s.saved })
+    return next({ ...e, text: s.text })
+  })
+
   on('session.compact', async ($, e, next) => {
     seen.clear()
     refused.clear()
@@ -508,7 +542,8 @@ export const register: Register = on => {
     const step = Math.floor(tokens / 100_000)
     if (tokens >= BIG_CONTEXT && step > live.bigStep) {
       live.bigStep = step
-      $.ui.toast(`Bożenka: rozmowa ma ~${fmtTok(tokens)} tok i każdy krok czyta ją od nowa. Zrób /compact albo obniż próg przyciskiem „kompakt”; do nowego tematu zacznij nową rozmowę.`, { timeoutMs: 10000 })
+      const compact = tokens >= HUGE_CONTEXT ? ' W tym samym zrób /compact albo ustaw próg 300k przyciskiem „kompakt”.' : ''
+      $.ui.toast(`Bożenka: rozmowa ma ~${fmtTok(tokens)} tok i każdy krok czyta ją od nowa. Nowy temat zacznij w nowej rozmowie.${compact}`, { timeoutMs: 10000 })
     }
     const miss = causes.filter(c => c !== 'unknown').join(',')
     if (miss && miss !== live.lastMiss) {

@@ -172,7 +172,7 @@ test('the cache reads as unknown without engine data and as cold only when the e
   await ui.unmount()
 })
 
-test('the compaction button steps the engine window 300k, 200k, auto and shows what the engine answers', async ($, on) => {
+test('the compaction button switches the engine window between 300k and auto and shows what the engine answers', async ($, on) => {
   on('clock.now', () => ({ value: 1_700_000_000_000 }))
   on('ui.toast', () => ({ value: undefined }) as never)
   let window = 400_000
@@ -189,7 +189,24 @@ test('the compaction button steps the engine window 300k, 200k, auto and shows w
     await ui.press({ key: 'compact-at' })
     shown.push(String((await ui.find({ key: 'compact-at' }))?.props.label))
   }
-  expect(asked).toEqual(['300k', '200k', 'auto'])
-  expect(shown).toEqual(['kompakt 300k', 'kompakt 200k', 'kompakt 400k'])
+  expect(asked).toEqual(['300k', 'auto', '300k'])
+  expect(shown).toEqual(['kompakt 300k', 'kompakt 400k', 'kompakt 300k'])
   await ui.unmount()
+})
+
+test('a long conversation is announced once per 100k tokens, with /compact only from 400k', async ($, on) => {
+  mock.clock(on, { now: 1_700_000_000_000 })
+  let tokens = 0
+  on('session.usage', () => ({ value: { context: { tokens, window: 1_000_000, percent: 0 }, rateLimits: [] } }) as never)
+  on('session.info', () => ({ value: { transcriptPath: 'a.jsonl' } }) as never)
+  on('store.get', () => ({ value: undefined }) as never)
+  on('store.set', () => ({ value: undefined }) as never)
+  const said: string[] = []
+  on('ui.toast', (_, e) => {
+    said.push(e.text)
+    return { value: undefined } as never
+  })
+  on('turn.complete', () => ({ text: 'ok' }) as never)
+  for (tokens of [190_000, 210_000, 290_000, 390_000, 410_000]) await $.turn.complete({ answer: 'ok' } as never)
+  expect(said.map(s => s.includes('/compact'))).toEqual([false, false, true])
 })

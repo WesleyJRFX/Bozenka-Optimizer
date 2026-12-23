@@ -45,7 +45,13 @@ Her pose follows what Claude is doing:
 ## What it does
 
 ### Shorter prompts
-- **Caveman reply style** and **ponytail code rules**, condensed. All of Bożenka's prompt text costs about **940 tokens per request**, against about 2,500 for the original rule sets. With ponytail set to `off`, none of its rules are sent.
+- **Caveman reply style** and **ponytail code rules**, condensed. All of Bożenka's prompt text costs about **1,300 tokens per request**, against about 3,300 for the original rule sets. With ponytail set to `off`, none of its rules are sent.
+
+### A smaller start of every request
+- Tools that are rarely needed wait behind ToolSearch, and Claude loads them when it needs them: Workflow, Artifact and similar built-ins, PowerShell where Bash is available, and the tools of servers that the desktop app or claude.ai connects. Servers you configured yourself stay as you set them.
+- The list of waiting tools is grouped by server, so each name costs less.
+- Subagents get a shorter skill list: every name stays, a description is cut to about 120 characters, and its rules ("do not use for…", "only when…") are kept. The main conversation keeps the full list.
+- The gain grows with the number of tools: about 25,000 tokens off every request in a desktop session with many servers, about 5,000 in a bare terminal, and about 4,000 more in both with the PowerShell tool on. Loading a waiting tool costs Claude one extra step.
 
 ### Less tool output in the context
 - Long Bash, PowerShell, Grep, Glob and MCP output is folded. The full text goes to `/tmp/bozenka-*.txt` (`C:/tmp` on Windows), so Claude can still read it when needed.
@@ -66,9 +72,9 @@ Her pose follows what Claude is doing:
 - Toasts when the prompt cache is about to expire or was missed.
 - Compaction rules: keep decisions, paths, working commands, open errors and your latest instructions; drop raw output and superseded attempts.
 - A warning when `CLAUDE.md` or `AGENTS.md` grows large.
-- A toast from 200k tokens of conversation, then every 100k: each step re-reads all of it. It costs no tokens.
+- A toast from 200k tokens of conversation, then every 100k: each step re-reads all of it, so a new topic is cheaper in a new conversation. From 400k it also suggests `/compact`. It costs no tokens.
 - A lean nudge as the context fills: from 50% Claude keeps replies and output short, from 75% it suggests `/compact`, from 90% it wraps up the current step.
-- A `kompakt` button on the band sets how large a conversation may grow before Claude Code compacts it: `300k` → `200k` → `auto`. It runs `/autocompact`, so the choice is saved by Claude Code for the current model and stays after the plugin is removed; `/autocompact auto` undoes it. Compaction starts about 30k tokens before the limit.
+- A `kompakt` button on the band sets how large a conversation may grow before Claude Code compacts it: `300k` or `auto`. There is no lower step on purpose: after a compaction Claude reads its files again, so in a session with many tools a 200k limit costs more, not less. The button runs `/autocompact`, so the choice is saved by Claude Code for the current model and stays after the plugin is removed; `/autocompact auto` undoes it. Compaction starts about 30k tokens before the limit.
 
 ### Code rules, enforced
 - Edits that add code comments or placeholders (`... rest of code`, `not implemented`, `TODO: implement`) are refused. A new file over 2,000 characters with comments is kept and Claude gets a list of the lines to remove, so it does not send the whole file twice. Temp and scratch files outside a git repository are exempt.
